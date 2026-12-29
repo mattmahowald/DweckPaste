@@ -62,9 +62,20 @@ Press **⇧⌘V** to see your history as cards: text, links with their title and
 | **⌘1** to **⌘9** | Paste by number |
 | **Space** | Preview |
 | **⌥P** | Pin to the front |
+| **⌘S** | Save as a snippet, or edit one |
+| **⌘N** | New snippet |
 | **⌘Delete** | Remove |
 
 Your history has no size limit unless you set one, and you can change both shortcuts.
+
+## Snippets for what you paste again and again
+
+Give a copy a name and it becomes a snippet: an email sign-off, your address, the reply you send every week. Select its card and press **⌘S**, or right-click it and choose **Save as Snippet**.
+
+- A snippet stays pinned to the front, under its name. A history limit never removes it, and Clear History leaves it alone unless you tick the box to delete pinned items too.
+- Search finds it by its name as well as its words, in the cards and in the ⌘V list.
+- To write one from nothing, press **⌘N** in the cards, click the **+** beside the search, or choose **New Snippet** from the menu bar icon. Press **⌘S** on a snippet to change its name or its text.
+- It pastes like any other copy, so one snippet written with "- " lists and \*\*bold\*\* arrives as a real list in Word and as rich text in Mail.
 
 ## Careful with passwords
 

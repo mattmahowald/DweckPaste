@@ -305,6 +305,50 @@ do {
     yes("0.1.2 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, html, rtf) VALUES (9, 1, 'q', NULL, NULL)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
 }
 
+// Snippets: pinned copies with a name
+do {
+    let f = dir.appendingPathComponent("snip.db")
+    var s: History? = History(file: f)
+    func names(_ q: String = "") -> String { s!.search(q).map { $0.name ?? "-" }.joined(separator: ",") }
+    for t in ["one", "two", "three"] { s!.add(Clip(text: t, html: Data("<b>\(t)</b>".utf8))) }
+    let sig = s!.addSnippet(name: " Sign-off ", text: "Best,\n\n- **Sam**\n- Acme")!
+    check("a new snippet is pinned, named and in front", "\(names()) \(s!.search("")[0].pinned) \(s!.pinned)", "Sign-off,-,-,- true 1")
+    check("found by name, by words, and by both", "\(s!.search("sign-OFF").count)\(s!.search("acme").count)\(s!.search("sign acme").count)\(s!.search("zzz").count)", "1110")
+    yes("the plain list finds it by name too", s!.search("sign", pinsFirst: false).map(\.name) == ["Sign-off"])
+    yes("nothing to add without text", s!.addSnippet(name: "empty", text: "") == nil)
+    let two = s!.search("two")[0].id
+    s!.rename(two, "Second"); yes("naming a copy pins it and keeps its formatting", s!.clip(id: two)!.pinned && s!.clip(id: two)!.html != nil && names() == "Sign-off,Second,-,-")
+    s!.setText(two, "two, reworded"); let c2 = s!.clip(id: two)!
+    check("rewording keeps the name and drops the old formatting", "\(c2.text) \(c2.name ?? "-") \(c2.html == nil)", "two, reworded Second true")
+    check("title is the name", "\(c2.title)|\(c2.firstLine(40))", "Second|two, reworded")
+    s!.options.limit = 1; check("the limit spares snippets", names(), "Sign-off,Second,-"); s!.options.limit = 0
+    for i in 0..<5 { s!.add(Clip(text: "later \(i)")) }
+    s!.clear(); check("clearing spares snippets", "\(names()) \(s!.count)", "Sign-off,Second 2")
+    s = nil; s = History(file: f)
+    check("still there after reopening", "\(names()) \(s!.clip(id: sig)!.text.hasPrefix("Best,")) \(s!.search("")[0].pinned)", "Sign-off,Second true true")
+    s!.rename(two, ""); yes("an empty name takes the name off, not the pin", s!.clip(id: two)!.name == nil && s!.clip(id: two)!.pinned)
+    s!.pin(sig, false); yes("unpinned, it keeps its name but the limit applies again", s!.clip(id: sig)!.name == "Sign-off" && !s!.clip(id: sig)!.pinned)
+    s!.rename(sig, "Sign-off")
+    // Pasting one goes through the same rules as any copy.
+    let ws = Watcher(pb, front: "word") { ["word": .word, "mail": .rich][$0 ?? ""] ?? .original }
+    ws.place(s!.clip(id: sig)!); yes("pastes into word as a real list", ws.converted && pb.string(forType: .rtf)!.contains("\\ls1"))
+    ws.activated("mail"); yes("and into mail as rich text", ws.clip.current == .rich && pb.string(forType: .html)!.contains("<li><strong>Sam</strong></li>"))
+    ws.activated("terminal"); check("and untouched where there is no rule", pb.string(forType: .string)!, "Best,\n\n- **Sam**\n- Acme")
+    s!.delete(sig); check("deleting is the way to remove one", names(), "-")
+}
+// A 0.1.5 history, from before snippets had names, keeps its pins
+do {
+    let f = dir.appendingPathComponent("v15.db"); var db: OpaquePointer?
+    sqlite3_open(f.path, &db)
+    sqlite3_exec(db, "CREATE TABLE clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB, kind INTEGER NOT NULL DEFAULT 0, app TEXT, pin INTEGER, thumb BLOB, data BLOB, page TEXT); CREATE UNIQUE INDEX clips_ord ON clips(ord); CREATE INDEX clips_pin ON clips(pin) WHERE pin IS NOT NULL; INSERT INTO clips(ord, at, text, pin) VALUES (1, 5, 'kept', 1), (2, 6, 'plain', NULL), (3, 7, 'also kept', 2)", nil, nil, nil)
+    sqlite3_close(db)
+    let o = History(file: f)
+    check("0.1.5 pins carried over, unnamed", o.search("").map { "\($0.text):\($0.pinned):\($0.name ?? "-")" }.joined(separator: " "), "kept:true:- also kept:true:- plain:false:-")
+    o.rename(o.search("")[0].id, "Old pin"); check("and can be named", o.search("old pin").map(\.text).joined(), "kept")
+    sqlite3_open(f.path, &db)
+    yes("0.1.5 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, pin) VALUES (9, 1, 'q', 3)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
+}
+
 // Speed with 100,000 copies
 do {
     let f = dir.appendingPathComponent("big.db"), n = 100_000

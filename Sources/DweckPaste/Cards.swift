@@ -87,8 +87,10 @@ struct BarView: View {
                 }
                 .font(.system(size: 14)).padding(.horizontal, 12).frame(width: 300, height: 32)
                 .background(Capsule().fill(.primary.opacity(0.07)))
+                Button { act(Clip(text: ""), .newSnippet) } label: { Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32).background(Circle().fill(.primary.opacity(0.07))) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("New snippet (⌘N)").accessibilityLabel("New snippet")
                 Spacer()
-                HStack(spacing: 14) { hint("↩", Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin") }
+                HStack(spacing: 14) { hint("↩", Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘S", "Snippet") }
             }
             .padding(.horizontal, 20)
             if model.clips.isEmpty {
@@ -126,6 +128,7 @@ struct BarView: View {
                                 if !c.secret {
                                     Button("Preview") { act(c, .preview) }
                                     Button(c.pinned ? "Unpin" : "Pin") { act(c, .pin) }
+                                    Button(c.name == nil ? "Save as Snippet…" : "Edit Snippet…") { act(c, .snippet) }
                                 }
                                 Divider()
                                 Button("Delete") { act(c, .delete) }
@@ -159,7 +162,7 @@ struct CardView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text(clip.kindName).font(.system(size: 13, weight: .semibold))
+                        Text(clip.name ?? clip.kindName).font(.system(size: 13, weight: .semibold))
                         if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
                     }
                     if clip.date != nil { Text(clip.ago).font(.system(size: 11)).opacity(0.9) }
@@ -198,7 +201,7 @@ struct CardView: View {
         } else if clip.kind == .files {
             VStack(spacing: 8) {
                 if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 56, height: 56) }
-                Text(clip.title).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+                Text(clip.firstLine(40)).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 12)
         } else if let c = clip.color {
@@ -236,7 +239,7 @@ struct PreviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(clip.kindName).font(.headline)
+                Text(clip.name ?? clip.kindName).font(.headline).lineLimit(1)
                 Spacer()
                 Text([Source.of(clip.app).name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
             }

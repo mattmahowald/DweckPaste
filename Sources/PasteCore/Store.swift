@@ -23,10 +23,10 @@ final class Store {
         guard exec("PRAGMA secure_delete=ON"),
               exec("CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB)"),
               exec("CREATE UNIQUE INDEX IF NOT EXISTS clips_ord ON clips(ord)") else { close(); return nil }
-        // Added in 0.1.3 and 0.1.5. Older versions ignore these, so going back still works.
+        // Added in 0.1.3, 0.1.5 and, for snippets, `name` after that. Older versions ignore these, so going back still works.
         var have = Set<String>()
         run("SELECT name FROM pragma_table_info('clips')") { have.insert(Self.text($0, 0)) }
-        for (c, t) in [("kind", "INTEGER NOT NULL DEFAULT 0"), ("app", "TEXT"), ("pin", "INTEGER"), ("thumb", "BLOB"), ("data", "BLOB"), ("page", "TEXT")] where !have.contains(c) {
+        for (c, t) in [("kind", "INTEGER NOT NULL DEFAULT 0"), ("app", "TEXT"), ("pin", "INTEGER"), ("thumb", "BLOB"), ("data", "BLOB"), ("page", "TEXT"), ("name", "TEXT")] where !have.contains(c) {
             guard exec("ALTER TABLE clips ADD COLUMN \(c) \(t)") else { close(); return nil }
         }
         exec("CREATE INDEX IF NOT EXISTS clips_pin ON clips(pin) WHERE pin IS NOT NULL")
