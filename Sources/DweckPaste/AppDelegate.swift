@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var bar = Bar(history: history)
     lazy var simple = SimpleList(history: history)
     #if DEBUG
-    let pb = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
+    let pb = (ProcessInfo.processInfo.environment["DWECK_SELFTEST"] ?? ProcessInfo.processInfo.environment["DWECK_PICTURES"]) == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
     #else
     let pb = NSPasteboard.general
     #endif
@@ -70,9 +70,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
-        if !Prefs.d.bool(forKey: Key.welcomed), ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil { welcome() }
+        if !Prefs.d.bool(forKey: Key.welcomed), ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil, ProcessInfo.processInfo.environment["DWECK_PICTURES"] == nil { welcome() }
         #if DEBUG
         if let dir = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] { SelfTest.run(self, dir) }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_PICTURES"] { DispatchQueue.main.async { Showcase.run(dir) } }
         #endif
     }
 

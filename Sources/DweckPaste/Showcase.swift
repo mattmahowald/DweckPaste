@@ -1,0 +1,94 @@
+#if DEBUG
+import AppKit
+import PasteCore
+import SwiftUI
+
+/// Draws the README's pictures from made-up content, in memory. It never reads the real history or clipboard.
+enum Showcase {
+    static func run(_ dir: String) {
+        let h = History(file: nil); h.options.passwords = .once
+        func add(_ c: Clip, _ app: String) { var c = c; c.app = app; h.add(c); Thread.sleep(forTimeInterval: 0.01) }
+        let notes = "# Launch plan\n\n- **Draft** the brief\n- Review with design\n  - Icons\n  - Colors\n- Book the room\n\n1. Send invites\n2. Share the *final* deck"
+        add(Clip(text: "Thanks for the quick turnaround! I'll send comments by Friday."), "com.apple.mail")
+        add(Clip(text: "#2F7F86"), "com.apple.Preview")
+        add(Clip(files: [URL(fileURLWithPath: "/tmp/Budget 2027.xlsx"), URL(fileURLWithPath: "/tmp/Notes.docx")]), "com.apple.finder")
+        if let c = Clip(image: art([.systemIndigo, .systemPink, .systemOrange], NSSize(width: 640, height: 400))) { add(c, "com.apple.Preview") }
+        add(Clip(text: "https://www.example.com/coast"), "com.apple.Safari")
+        h.setPage(h.latest!, "A weekend on the coast: where to walk, eat and stay", art([.systemTeal, .systemBlue, .systemYellow], NSSize(width: 640, height: 360)))
+        add(Clip(text: "The meeting moved to Thursday at 2:30. Same room as last time."), "com.apple.Notes"); let pin = h.latest!
+        add(Clip(text: notes), "com.anthropic.claudefordesktop")
+        let pb = NSPasteboard(name: .init("local.dweckpaste.showcase")), i = NSPasteboardItem()
+        i.setString("sample", forType: .string); pb.clearContents(); pb.writeObjects([i])
+        h.record(pb, app: "com.apple.Passwords", secret: true); pb.releaseGlobally()
+        h.pin(pin, true)
+
+        let bar = BarModel(h); bar.open(); bar.selected = 2
+        let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 1
+        let find = BarModel(h, pinsFirst: false); find.open(at: nil); find.searching = true; find.query = "the"
+        let cards = NSSize(width: 1190, height: Bar.height)
+        for dark in [false, true] {
+            let end = dark ? "-dark" : ""
+            save(frame(BarView(model: bar) { _, _ in }, cards, 24), dir, "cards" + end, dark)
+            save(HStack(spacing: 0) {
+                frame(SimpleView(model: list) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), 16)
+                frame(SimpleView(model: find) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), 16)
+            }, dir, "list" + end, dark)
+            save(compare(notes), dir, "word" + end, dark)
+        }
+        print("finished"); exit(0)
+    }
+
+    private static func art(_ c: [NSColor], _ s: NSSize) -> Data {
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(s.width), pixelsHigh: Int(s.height), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
+        NSGradient(colors: c)!.draw(in: NSRect(origin: .zero, size: s), angle: 35)
+        NSGraphicsContext.restoreGraphicsState()
+        return r.representation(using: .png, properties: [:])!
+    }
+
+    private static func frame<V: View>(_ v: V, _ s: NSSize, _ r: CGFloat) -> some View {
+        v.frame(width: s.width, height: s.height).background(Color(nsColor: .windowBackgroundColor)).clipShape(RoundedRectangle(cornerRadius: r))
+            .overlay(RoundedRectangle(cornerRadius: r).strokeBorder(.primary.opacity(0.12))).padding(20)
+    }
+
+    /// The copied text beside what the converter really makes of it for Word.
+    private static func compare(_ text: String) -> some View {
+        let rtf = Converter.write(Markdown.parse(text), as: .rich, look: Look(font: "Helvetica Neue", size: 14))["public.rtf"]!
+        let made = NSMutableAttributedString(attributedString: NSAttributedString(rtf: Data(rtf.utf8), documentAttributes: nil)!)
+        made.addAttribute(.foregroundColor, value: NSColor.textColor, range: NSRange(location: 0, length: made.length))
+        return HStack(spacing: 0) {
+            frame(VStack(alignment: .leading, spacing: 12) {
+                Text("What you copied").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                Text(text).font(.system(size: 14, design: .monospaced)).lineSpacing(3)
+                Spacer(minLength: 0)
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading), NSSize(width: 420, height: 300), 16)
+            frame(VStack(alignment: .leading, spacing: 12) {
+                Text("What you paste").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                RichText(text: made)
+                Spacer(minLength: 0)
+            }.padding(20).frame(maxWidth: .infinity, alignment: .leading), NSSize(width: 420, height: 300), 16)
+        }
+    }
+    private struct RichText: NSViewRepresentable {
+        let text: NSAttributedString
+        func makeNSView(context: Context) -> NSTextView { let t = NSTextView(); t.drawsBackground = false; t.textContainerInset = .zero; t.textContainer?.lineFragmentPadding = 0; t.textStorage?.setAttributedString(text); return t }
+        func updateNSView(_ v: NSTextView, context: Context) {}
+        func sizeThatFits(_ p: ProposedViewSize, nsView v: NSTextView, context: Context) -> CGSize? {
+            // The older layout manager would drop the list markers.
+            guard let t = v.textLayoutManager else { return nil }
+            let w = p.width ?? 380; t.textContainer?.size = NSSize(width: w, height: 10_000); t.ensureLayout(for: t.documentRange)
+            return CGSize(width: w, height: t.usageBoundsForTextContainer.height)
+        }
+    }
+
+    private static func save<V: View>(_ v: V, _ dir: String, _ n: String, _ dark: Bool) {
+        let host = NSHostingView(rootView: v); host.setFrameSize(host.fittingSize)
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false; w.isOpaque = false; w.backgroundColor = .clear
+        w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = host
+        w.setFrameOrigin(NSPoint(x: -9000, y: -9000)); w.orderBack(nil); RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        let r = host.bitmapImageRepForCachingDisplay(in: host.bounds)!; host.cacheDisplay(in: host.bounds, to: r)
+        try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n).png")); w.orderOut(nil)
+    }
+}
+#endif
