@@ -1,0 +1,84 @@
+import Foundation
+import SQLite3
+
+/// The history on disk, or in memory when `file` is nil. Newest has the highest `ord`.
+final class Store {
+    private var db: OpaquePointer?
+    private var cache: [String: OpaquePointer] = [:]
+    let file: URL?
+    private static let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+    /// Fails when the file can't be opened or isn't a healthy history.
+    init?(file: URL?) {
+        self.file = file
+        let fm = FileManager.default
+        if let file {
+            try? fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            // Readable by this user only, from the start. SQLite gives its side files the same permissions.
+            if !fm.fileExists(atPath: file.path) { fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
+        }
+        guard sqlite3_open(file?.path ?? ":memory:", &db) == SQLITE_OK else { sqlite3_close_v2(db); return nil }
+        sqlite3_busy_timeout(db, 1000)
+        // secure_delete overwrites deleted copies instead of leaving them readable in the file.
+        guard exec("PRAGMA secure_delete=ON"),
+              exec("CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB)"),
+              exec("CREATE UNIQUE INDEX IF NOT EXISTS clips_ord ON clips(ord)") else { close(); return nil }
+    }
+    deinit { close() }
+
+    func close() {
+        cache.values.forEach { sqlite3_finalize($0) }; cache = [:]
+        sqlite3_close_v2(db); db = nil
+    }
+
+    @discardableResult func exec(_ sql: String) -> Bool { sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK }
+
+    /// Runs a statement; `row` is called for each result.
+    @discardableResult
+    func run(_ sql: String, _ args: [Any?] = [], row: ((OpaquePointer) -> Void)? = nil) -> Bool {
+        var s = cache[sql]
+        if s == nil { guard sqlite3_prepare_v2(db, sql, -1, &s, nil) == SQLITE_OK, let s else { return false }; cache[sql] = s }
+        guard let s else { return false }
+        defer { sqlite3_reset(s); sqlite3_clear_bindings(s) }
+        for (i, a) in args.enumerated() {
+            let n = Int32(i + 1)
+            switch a {
+            case let v as Int: sqlite3_bind_int64(s, n, Int64(v))
+            case let v as Int64: sqlite3_bind_int64(s, n, v)
+            case let v as Double: sqlite3_bind_double(s, n, v)
+            case let v as String: let u = Array(v.utf8); sqlite3_bind_text(s, n, u.isEmpty ? "" : String(decoding: u, as: UTF8.self), Int32(u.count), Self.copy)
+            case let v as Data: _ = v.withUnsafeBytes { sqlite3_bind_blob(s, n, $0.baseAddress, Int32(v.count), Self.copy) }
+            default: sqlite3_bind_null(s, n)
+            }
+        }
+        while true {
+            switch sqlite3_step(s) {
+            case SQLITE_ROW: row?(s)
+            case SQLITE_DONE: return true
+            default: return false
+            }
+        }
+    }
+
+    func number(_ sql: String, _ args: [Any?] = []) -> Int { var n = 0; run(sql, args) { n = Int(sqlite3_column_int64($0, 0)) }; return n }
+
+    /// Copies everything into `other`, replacing what is there.
+    func copy(to other: Store) -> Bool {
+        guard let b = sqlite3_backup_init(other.db, "main", db, "main") else { return false }
+        sqlite3_backup_step(b, -1)
+        return sqlite3_backup_finish(b) == SQLITE_OK
+    }
+
+    static func text(_ s: OpaquePointer, _ c: Int32) -> String {
+        guard let p = sqlite3_column_text(s, c) else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: p, count: Int(sqlite3_column_bytes(s, c))), as: UTF8.self)
+    }
+    static func data(_ s: OpaquePointer, _ c: Int32) -> Data? {
+        guard let p = sqlite3_column_blob(s, c) else { return nil }
+        return Data(bytes: p, count: Int(sqlite3_column_bytes(s, c)))
+    }
+    static func date(_ s: OpaquePointer, _ c: Int32) -> Date? {
+        sqlite3_column_type(s, c) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(s, c))
+    }
+    static func id(_ s: OpaquePointer) -> Int64 { sqlite3_column_int64(s, 0) }
+}

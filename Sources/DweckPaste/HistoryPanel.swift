@@ -9,7 +9,8 @@ final class HistoryPanel: NSPanel {
     private let count = NSTextField(labelWithString: "")
     private var timer: Timer?
     private var shortcut: Shortcut?
-    var choose: ((Int) -> Void)?
+    var choose: ((Int64) -> Void)?
+    var search: (() -> Void)?
 
     init(history: History) {
         self.history = history
@@ -50,7 +51,7 @@ final class HistoryPanel: NSPanel {
     /// First press opens; further presses go down the list.
     func pressed(_ s: Shortcut) {
         shortcut = s
-        guard !history.clips.isEmpty else { NSSound.beep(); return }
+        guard history.count > 0 else { NSSound.beep(); return }
         if isVisible { history.step(1); refresh(); return }
         refresh()
         let area = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
@@ -66,7 +67,7 @@ final class HistoryPanel: NSPanel {
     }
 
     func hide() { timer?.invalidate(); timer = nil; if isVisible { orderOut(nil) } }
-    private func pick() { let p = history.position; hide(); choose?(p) }
+    private func pick() { let id = history.current?.id; hide(); if let id { choose?(id) } }
 
     func refresh() {
         guard let c = history.current else { hide(); return }
@@ -78,7 +79,7 @@ final class HistoryPanel: NSPanel {
         case .right: label.alignment = .right
         case .smart: label.alignment = t.contains("\n") ? .left : .center
         }
-        count.stringValue = "\(history.position + 1) of \(history.clips.count)"
+        count.stringValue = "\((history.position + 1).formatted()) of \(history.count.formatted())"
         NSAccessibility.post(element: self, notification: .announcementRequested,
                              userInfo: [.announcement: "\(history.position + 1): \(c.title)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
@@ -95,9 +96,10 @@ final class HistoryPanel: NSPanel {
         case kVK_PageDown: history.step(10)
         case kVK_PageUp: history.step(-10)
         case kVK_Home: history.go(to: 0)
-        case kVK_End: history.go(to: history.clips.count - 1)
-        case kVK_Delete, kVK_ForwardDelete: history.delete(at: history.position)
+        case kVK_End: history.go(to: history.count - 1)
+        case kVK_Delete, kVK_ForwardDelete: if let id = history.current?.id { history.delete(id) }
         default:
+            if e.characters(byApplyingModifiers: [])?.lowercased() == "f" { hide(); search?(); return }
             // charactersIgnoringModifiers keeps Shift, which only matters on layouts that shift for digits.
             guard let ch = e.characters(byApplyingModifiers: [])?.first, let n = ch.wholeNumberValue else { return }
             history.go(to: n == 0 ? 9 : n - 1)

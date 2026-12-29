@@ -156,7 +156,8 @@ w.activated("claude"); w.activated("word"); check("paused stays off", now(), "or
 w.paused = false; check("resume", now(), "word")
 
 // History
-let hf = FileManager.default.temporaryDirectory.appendingPathComponent("dweck-\(getpid())/history.plist")
+let hf = FileManager.default.temporaryDirectory.appendingPathComponent("dweck-\(getpid())/history.db")
+extension History { var clips: [Clip] { recent(1_000_000) } }
 let h = History(file: hf)
 func texts() -> String { h.clips.map(\.text).joined(separator: ",") }
 for s in ["a", "b", "c"] { put([.string: s]); h.record(pb) }
@@ -171,26 +172,65 @@ put([.string: String(repeating: "x", count: 50_001)]); yes("large not kept", !h.
 h.options.ignoreSensitive = false; h.options.allowBlank = true
 put([.string: "pw", .init("org.nspasteboard.ConcealedType"): ""]); yes("option keeps password", h.record(pb))
 put([.string: " "]); yes("option keeps blank", h.record(pb))
-h.delete(at: 0); h.delete(at: 0); check("delete", texts(), "c,b,a")
+h.delete(h.clips[0].id); h.delete(h.clips[0].id); check("delete", texts(), "c,b,a")
 h.step(-1); check("stops at top", "\(h.position)", "0")
 h.step(10); check("stops at end", "\(h.position)", "2")
 h.options.wraps = true; h.step(1); check("wraps down", "\(h.position)", "0"); h.step(-1); check("wraps up", "\(h.position)", "2")
-h.used(2); check("no move by default", texts(), "c,b,a")
-h.options.moveUsedToTop = true; h.used(2); yes("used moves to top", texts() == "a,c,b" && h.position == 0)
+h.used(h.clips[2].id); check("no move by default", texts(), "c,b,a")
+h.options.moveUsedToTop = true; h.used(h.clips[2].id); yes("used moves to top", texts() == "a,c,b" && h.position == 0)
 h.options.newestFirst = false; h.go(to: 1); h.add(Clip(text: "n")); check("stays on last used", h.current!.text, "c")
-h.go(to: 3); h.delete(at: 3); check("delete last", h.current!.text, "c")
-h.flush()
+h.go(to: 3); h.delete(h.clips[3].id); check("delete last", h.current!.text, "c")
 check("saved", History(file: hf).clips.map(\.text).joined(separator: ","), "n,a,c")
 check("private file", "\((try! FileManager.default.attributesOfItem(atPath: hf.path)[.posixPermissions] as! NSNumber).intValue)", "\(0o600)")
 let jf = hf.deletingLastPathComponent().appendingPathComponent("jc")
 try! PropertyListSerialization.data(fromPropertyList: ["displayNum": 10, "rememberNum": 99, "version": "0.84", "jcList": [["Contents": "j1", "Position": 0, "Type": "s"], ["Contents": "a", "Position": 1, "Type": "s"], ["Contents": "j2", "Position": 2, "Type": "s"]]] as [String: Any], format: .xml, options: 0).write(to: jf)
 yes("jumpcut import", try! h.importJumpcut(jf) == 2 && texts() == "n,a,c,j1,j2")
 for i in 0..<120 { h.add(Clip(text: "\(i)")) }
-check("limit", "\(h.clips.count)", "99"); h.options.limit = 12; check("lower limit", "\(h.clips.count)", "12")
-h.options.save = false; h.flush(); yes("turning saving off erases the file", !FileManager.default.fileExists(atPath: hf.path))
-h.clear(); yes("clear", h.clips.isEmpty && h.current == nil); h.step(1); h.delete(at: 0)
+check("no limit", "\(h.clips.count)", "125"); h.options.limit = 12; check("lower limit", "\(h.clips.count)", "12")
+check("newest kept", h.clips[0].text, "119")
+h.options.save = false; check("history survives turning saving off", "\(h.clips.count)", "12"); yes("turning saving off erases the file", !FileManager.default.fileExists(atPath: hf.path))
+h.options.save = true; check("and on again", "\(History(file: hf).count)", "12")
+h.clear(); yes("clear", h.clips.isEmpty && h.current == nil); h.step(1); h.delete(999)
 check("title", Clip(text: "\n  " + String(repeating: "y", count: 50) + "\nz").title, String(repeating: "y", count: 40) + "…")
-try? FileManager.default.removeItem(at: hf.deletingLastPathComponent())
+
+// Formatting, search, upgrade, damage
+h.add(Clip(text: "50% off_now \\ Zoë\nline", html: Data("<b>x</b>".utf8), rtf: Data("{\\rtf1}".utf8)))
+h.add(Clip(text: "other line")); h.add(Clip(text: "it's \"quoted\"; DROP TABLE clips"))
+yes("formatting round trip", h.clip(at: 2)!.html == Data("<b>x</b>".utf8) && h.clip(at: 2)!.rtf != nil)
+func found(_ q: String) -> Int { h.search(q).count }
+check("search", [found("LINE"), found("line off"), found("50%"), found("%"), found("_"), found("\\"), found("Zoë"), found("quoted\";"), found("zzz"), found("")].map(String.init).joined(separator: ","), "2,1,1,1,1,1,1,1,0,3")
+let dir = hf.deletingLastPathComponent(), f2 = dir.appendingPathComponent("up/history.db"), f2old = dir.appendingPathComponent("up/history.plist")
+try! FileManager.default.createDirectory(at: dir.appendingPathComponent("up"), withIntermediateDirectories: true)
+try! PropertyListSerialization.data(fromPropertyList: [["text": "new", "html": Data("<i>n</i>".utf8)], ["text": "mid"], ["text": "old"]] as [[String: Any]], format: .binary, options: 0).write(to: f2old)
+var up: History? = History(file: f2)
+check("1.1 history carried over", up!.clips.map(\.text).joined(separator: ","), "new,mid,old")
+yes("with formatting, old file gone", up!.clip(at: 0)!.html == Data("<i>n</i>".utf8) && !FileManager.default.fileExists(atPath: f2old.path))
+up = nil; check("still there next time", "\(History(file: f2).count)", "3")
+try! Data("not a database, just some text that is long enough to be read".utf8).write(to: f2)
+up = History(file: f2); up!.add(Clip(text: "ok")); up = nil
+yes("damaged file set aside", History(file: f2).count == 1 && FileManager.default.fileExists(atPath: f2.path + ".damaged"))
+
+// Speed with 100,000 copies
+do {
+    let f = dir.appendingPathComponent("big.db"), n = 100_000
+    let big = History(file: f), filler = String(repeating: "lorem ipsum dolor ", count: 15)
+    func ms(_ name: String, _ limit: Double, _ work: () -> Void) {
+        let t = Date(); work(); let d = Date().timeIntervalSince(t) * 1000
+        print(String(format: "  %@: %.1f ms", name, d)); yes("\(name) is quick", d < limit)
+    }
+    big.seed((0..<n).map { Clip(text: "Copy number \($0) " + filler) })
+    check("holds 100,000", "\(big.count)", "\(n)")
+    let html = Data(String(repeating: "<p>hello <b>world</b></p>", count: 400).utf8)
+    ms("new copy", 60) { big.add(Clip(text: "newest", html: html)) }
+    ms("menu", 30) { _ = big.recent(10) }
+    ms("middle item", 60) { _ = big.clip(at: n / 2) }
+    ms("oldest item", 30) { _ = big.clip(at: n) }
+    ms("search, one match", 400) { if big.search("number 99999").count != 1 { failed += 1 } }
+    ms("search, none", 400) { _ = big.search("nowhere") }
+    ms("open", 200) { _ = History(file: f).count }
+    print("  size: \(big.bytes! / 1_000_000) MB")
+}
+try? FileManager.default.removeItem(at: dir)
 
 // History and conversion together
 var copies = 0

@@ -26,13 +26,19 @@ struct GeneralTab: View {
     @AppStorage(Key.hideIcon) private var hideIcon = false
     @AppStorage(Key.align) private var align = PanelAlign.smart.rawValue
     @State private var login = SMAppService.mainApp.status == .enabled
+    @State private var plainPaste = Shortcut.saved?.isPlainPaste == true
     @State private var asking = false
     @State private var problem: String?
 
     var body: some View {
         Form {
             Section("History shortcut") {
-                LabeledContent("Shortcut") { ShortcutField() }
+                LabeledContent {
+                    ShortcutField()
+                } label: {
+                    Text("Shortcut")
+                    if plainPaste { Text("Every ⌘V will go through your history. Files, pictures and passwords still paste normally.") }
+                }
                 Toggle("Keep the panel open after I release the keys", isOn: $sticky)
                 Toggle("Paste the item I choose", isOn: $panelPastes)
                 Toggle("Wrap around at the ends of the list", isOn: $wraps)
@@ -62,6 +68,7 @@ struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in plainPaste = Shortcut.saved?.isPlainPaste == true }
         .confirmationDialog("Reset all settings?", isPresented: $asking) {
             Button("Reset", role: .destructive) { Prefs.reset() }
         } message: { Text("Your history and app rules are kept.") }
@@ -71,7 +78,8 @@ struct GeneralTab: View {
 
 struct HistoryTab: View {
     let history: History
-    @AppStorage(Key.remember) private var remember = 99
+    @AppStorage(Key.keep) private var keep = 0
+    @State private var pending: Int?
     @AppStorage(Key.display) private var display = 10
     @AppStorage(Key.moveUsed) private var moveUsed = false
     @AppStorage(Key.save) private var save = true
@@ -84,7 +92,15 @@ struct HistoryTab: View {
     var body: some View {
         Form {
             Section("Items") {
-                Stepper("Remember \(remember) items", value: $remember, in: 10...99)
+                Picker(selection: Binding(get: { keep }, set: { n in
+                    if n > 0 && history.count > n { pending = n } else { keep = n }
+                })) {
+                    Text("Everything").tag(0)
+                    ForEach([100, 1_000, 10_000], id: \.self) { Text("The newest \($0.formatted())").tag($0) }
+                } label: {
+                    Text("Keep")
+                    Text(used)
+                }
                 Stepper("Show \(display) in the menu", value: $display, in: 1...99)
                 Toggle("Move an item to the top after I use it", isOn: $moveUsed)
                 Toggle("Ask before clearing the history", isOn: $askClear)
@@ -113,5 +129,13 @@ struct HistoryTab: View {
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog("Delete older items?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { n in
+            Button("Delete \((history.count - n).formatted()) Items", role: .destructive) { keep = n }
+        } message: { n in Text("Only the newest \(n.formatted()) will be kept. This can’t be undone.") }
+    }
+
+    private var used: String {
+        let n = history.count == 1 ? "1 item" : "\(history.count.formatted()) items"
+        return n + (history.bytes.map { ", " + ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) + " on disk" } ?? "")
     }
 }

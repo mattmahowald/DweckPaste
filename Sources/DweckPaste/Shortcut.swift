@@ -8,6 +8,7 @@ struct Shortcut: Equatable {
     var key: String
 
     static let standard = Shortcut(code: kVK_ANSI_V, flags: [.control, .option], key: "V")
+    var isPlainPaste: Bool { key == "V" && flags == .command }
     static let usable: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
     var stored: [String: Any] { ["code": code, "flags": Int(flags.rawValue), "key": key] }
