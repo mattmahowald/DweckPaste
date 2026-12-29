@@ -7,9 +7,10 @@ final class SettingsTabs: NSTabViewController {
     init(rules: Rules, history: History) {
         super.init(nibName: nil, bundle: nil)
         tabStyle = .toolbar
-        add("General", "gearshape", 650, GeneralTab())
-        add("History", "clock", 580, HistoryTab(history: history))
+        add("General", "gearshape", 580, GeneralTab())
+        add("History", "clock", 620, HistoryTab(history: history))
         add("App Rules", "list.bullet", 520, RulesView(rules: rules))
+        add("Ignored Apps", "hand.raised", 420, IgnoredView())
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -25,7 +26,7 @@ final class SettingsTabs: NSTabViewController {
 }
 
 struct GeneralTab: View {
-    @AppStorage(Key.sticky) private var sticky = false
+    @AppStorage(Key.release) private var release = Release.moved.rawValue
     @AppStorage(Key.wraps) private var wraps = false
     @AppStorage(Key.newestFirst) private var newestFirst = true
     @AppStorage(Key.panelPastes) private var panelPastes = true
@@ -33,7 +34,6 @@ struct GeneralTab: View {
     @AppStorage(Key.menuClicks) private var clicks = MenuClicks.rightOptionsShiftSwaps.rawValue
     @AppStorage(Key.icon) private var icon = "list.bullet.clipboard"
     @AppStorage(Key.hideIcon) private var hideIcon = false
-    @AppStorage(Key.align) private var align = PanelAlign.smart.rawValue
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var plainPaste = Shortcut.saved?.isPlainPaste == true
     @State private var asking = false
@@ -46,15 +46,14 @@ struct GeneralTab: View {
                     ShortcutField()
                 } label: {
                     Text("Shortcut")
-                    if plainPaste { Text("Every ⌘V will go through your history. Files, pictures and passwords still paste normally.") }
+                    if plainPaste { Text("Every ⌘V will go through your history. Anything not in it, like a password, still pastes normally.") }
                 }
-                Toggle("Keep the panel open after I release the keys", isOn: $sticky)
+                Picker("When I let go of the keys", selection: $release) { ForEach(Release.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }
                 Toggle("Paste the item I choose", isOn: $panelPastes)
                 Toggle("Wrap around at the ends of the list", isOn: $wraps)
                 Picker("After a new copy, start at", selection: $newestFirst) {
                     Text("The newest item").tag(true); Text("The item I last used").tag(false)
                 }
-                Picker("Text alignment", selection: $align) { ForEach(PanelAlign.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }
             }
             Section("Menu bar") {
                 Toggle("Paste the item I choose from the menu", isOn: $menuPastes)
@@ -103,13 +102,14 @@ struct HistoryTab: View {
     @AppStorage(Key.ignoreLarge) private var ignoreLarge = true
     @AppStorage(Key.allowBlank) private var allowBlank = false
     @AppStorage(Key.askClear) private var askClear = true
+    @AppStorage(Key.media) private var media = true
     @State private var result: String?
 
     var body: some View {
         Form {
             Section("Items") {
                 Picker(selection: Binding(get: { keep }, set: { n in
-                    if n > 0 && history.count > n { pending = n } else { keep = n }
+                    if n > 0 && history.unpinned > n { pending = n } else { keep = n }
                 })) {
                     Text("Everything").tag(0)
                     ForEach([100, 1_000, 10_000], id: \.self) { Text("The newest \($0.formatted())").tag($0) }
@@ -122,8 +122,12 @@ struct HistoryTab: View {
                 Toggle("Ask before clearing the history", isOn: $askClear)
             }
             Section("What to keep") {
+                Toggle("Pictures and files", isOn: $media)
                 Toggle("Ignore passwords and other sensitive copies", isOn: $ignoreSensitive)
-                Toggle("Ignore very large copies (over 50,000 characters)", isOn: $ignoreLarge)
+                Toggle(isOn: $ignoreLarge) {
+                    Text("Ignore very large copies")
+                    Text("Text over 50,000 characters, or pictures over 20 MB.")
+                }
                 Toggle("Keep copies that are only spaces or blank lines", isOn: $allowBlank)
                 Toggle(isOn: $save) {
                     Text("Save history to disk")
@@ -146,8 +150,8 @@ struct HistoryTab: View {
         }
         .formStyle(.grouped)
         .confirmationDialog("Delete older items?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), presenting: pending) { n in
-            Button("Delete \((history.count - n).formatted()) Items", role: .destructive) { keep = n }
-        } message: { n in Text("Only the newest \(n.formatted()) will be kept. This can’t be undone.") }
+            Button("Delete \((history.unpinned - n).formatted()) Items", role: .destructive) { keep = n }
+        } message: { n in Text("Only the newest \(n.formatted()) and your pinned items will be kept. This can’t be undone.") }
     }
 
     private var used: String {

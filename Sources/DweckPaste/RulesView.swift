@@ -45,3 +45,36 @@ struct RulesView: View {
         .fileDialogDefaultDirectory(URL(fileURLWithPath: "/Applications"))
     }
 }
+
+/// Apps whose copies never go into the history.
+struct IgnoredView: View {
+    @State private var ids = Prefs.d.stringArray(forKey: Key.ignored) ?? []
+    @State private var picking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Copies made in these apps are never kept in your history.").foregroundStyle(.secondary)
+            List {
+                ForEach(ids.filter { Rules.url($0) != nil }, id: \.self) { id in
+                    HStack(spacing: 10) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: Rules.url(id)?.path ?? "")).resizable().frame(width: 24, height: 24).accessibilityHidden(true)
+                        Text(Rules.name(id)).lineLimit(1)
+                        Spacer()
+                        Button { save(ids.filter { $0 != id }) } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless).help("Stop ignoring").accessibilityLabel("Stop ignoring \(Rules.name(id))")
+                    }
+                    .padding(.vertical, 3)
+                }
+            }
+            .listStyle(.bordered(alternatesRowBackgrounds: false))
+            Button("Add App…") { picking = true }
+        }
+        .padding(16)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.application]) { r in
+            if case .success(let u) = r, let id = Bundle(url: u)?.bundleIdentifier, !ids.contains(id) { save(ids + [id]) }
+        }
+        .fileDialogDefaultDirectory(URL(fileURLWithPath: "/Applications"))
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in ids = Prefs.d.stringArray(forKey: Key.ignored) ?? [] }
+    }
+    private func save(_ n: [String]) { ids = n; Prefs.d.set(n, forKey: Key.ignored) }
+}

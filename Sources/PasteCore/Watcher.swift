@@ -51,15 +51,24 @@ public final class Watcher {
     }
 
     /// Puts a remembered copy on the clipboard, in the right format for the app in front.
-    public func place(_ c: Clip) {
-        let i = NSPasteboardItem()
-        i.setString(c.text, forType: .string)
-        if let h = c.html { i.setData(h, forType: .html) }
-        if let r = c.rtf { i.setData(r, forType: .rtf) }
+    /// `plain` leaves out all formatting and isn't converted.
+    public func place(_ c: Clip, plain: Bool = false) {
         pb.clearContents()
-        pb.writeObjects([i])
+        if c.kind == .files, !plain { pb.writeObjects(c.files.map { $0 as NSURL }) }
+        else {
+            let i = NSPasteboardItem()
+            if let d = c.image {
+                i.setData(d, forType: .png)
+                if let t = NSBitmapImageRep(data: d)?.tiffRepresentation(using: .lzw, factor: 0) { i.setData(t, forType: .tiff) }     // older apps want this
+            } else {
+                i.setString(c.text, forType: .string)
+                if !plain, let h = c.html { i.setData(h, forType: .html) }
+                if !plain, let r = c.rtf { i.setData(r, forType: .rtf) }
+            }
+            pb.writeObjects([i])
+        }
         seen = pb.changeCount
-        source = nil; manual = false
+        source = nil; manual = plain
         prepare()
     }
 
@@ -70,6 +79,8 @@ public final class Watcher {
         pb.clearContents()
         seen = pb.changeCount
     }
+
+    public func forgetAll() { clip.discard(); pb.clearContents(); seen = pb.changeCount }
 
     public func restoreNow() { clip.restore(); seen = pb.changeCount; manual = true }
     private func pause() { clip.restore(); seen = pb.changeCount; manual = false }

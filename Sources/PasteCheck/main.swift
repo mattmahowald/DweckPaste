@@ -1,5 +1,6 @@
 import AppKit
 import PasteCore
+import SQLite3
 
 // Usage: PasteCheck            run the checks
 //        PasteCheck emit word|rich|html|markdown|plain < input.(md|html)
@@ -209,6 +210,66 @@ up = nil; check("still there next time", "\(History(file: f2).count)", "3")
 try! Data("not a database, just some text that is long enough to be read".utf8).write(to: f2)
 up = History(file: f2); up!.add(Clip(text: "ok")); up = nil
 yes("damaged file set aside", History(file: f2).count == 1 && FileManager.default.fileExists(atPath: f2.path + ".damaged"))
+
+// Pictures, files, colors, links, pins
+do {
+    let f = dir.appendingPathComponent("media.db"), m = History(file: f)
+    func png(_ w: Int, _ c: NSColor) -> Data {
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: 600, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); c.setFill(); NSRect(x: 0, y: 0, width: w, height: 600).fill(); NSGraphicsContext.current = nil
+        return r.representation(using: .png, properties: [:])!
+    }
+    func write(_ d: [(NSPasteboard.PasteboardType, Data)]) { let i = NSPasteboardItem(); for (t, v) in d { i.setData(v, forType: t) }; pb.clearContents(); pb.writeObjects([i]) }
+    let red = png(900, .red), blue = png(901, .blue)
+    write([(.png, red)]); yes("picture kept", m.record(pb, app: "com.apple.Preview"))
+    let c = m.clip(at: 0)!, whole = m.clip(id: c.id)!
+    check("picture card", "\(c.kind) \(c.text) \(c.app ?? "-")", "image Picture 900 × 600 com.apple.Preview")
+    yes("picture intact, small version made", whole.image == red && NSBitmapImageRep(data: m.thumb(c.id)!)!.pixelsWide == 480)
+    write([(.tiff, NSBitmapImageRep(data: blue)!.tiffRepresentation!)]); yes("tiff kept", m.record(pb) && m.clip(at: 0)!.text == "Picture 901 × 600")
+    write([(.png, red)]); m.record(pb); check("same picture moves up", m.clips.map(\.text).joined(separator: ","), "Picture 900 × 600,Picture 901 × 600")
+    write([(.png, blue), (.string, Data("https://a.b/c.png".utf8))]); m.record(pb); yes("browser picture is a picture", m.clip(at: 0)!.kind == .image)
+    write([(.png, blue), (.string, Data("cell text".utf8))]); m.record(pb); yes("text with a picture stays text", m.clip(at: 0)!.kind == .text)
+    write([(.png, red), (.init("org.nspasteboard.ConcealedType"), Data())]); yes("secret picture not kept", !m.record(pb))
+    write([(.png, Data("junk".utf8))]); yes("broken picture not kept", !m.record(pb))
+    let folder = URL(fileURLWithPath: "/Users/x/My Folder", isDirectory: true), doc = URL(fileURLWithPath: "/Users/x/a b.txt")
+    pb.clearContents(); pb.writeObjects([doc as NSURL, folder as NSURL]); m.record(pb)
+    let fc = m.clip(at: 0)!
+    check("files", "\(fc.kind) \(fc.title)", "files a b.txt and 1 more")
+    yes("file places survive", fc.files.map(\.path) == [doc.path, folder.path] && fc.files[1].hasDirectoryPath && !fc.files[0].hasDirectoryPath)
+    let wm = Watcher(pb, front: "word") { _ in .word }
+    wm.place(fc); check("files go back as files", (pb.pasteboardItems ?? []).compactMap { $0.string(forType: .fileURL) }.joined(separator: " "), "file:///Users/x/a%20b.txt file:///Users/x/My%20Folder/")
+    wm.place(whole); yes("picture goes back unchanged", pb.data(forType: .png) == red && pb.data(forType: .tiff) != nil)
+    wm.place(Clip(text: "- a\n- b", html: Data("<ul><li>a</ul>".utf8)), plain: true)
+    yes("plain has no formatting, even for word", pb.string(forType: .string) == "- a\n- b" && pb.data(forType: .html) == nil && pb.data(forType: .rtf) == nil)
+    wm.activated("mail"); wm.activated("word"); yes("plain stays plain", pb.data(forType: .rtf) == nil)
+
+    check("colors", ["#fff", "#1A2B3C", "1a2b3c", "#11223344", "235442", "facade", "#12345", "red", "#fff x"].map { Clip(text: $0).color == nil ? "0" : "1" }.joined(), "111100000")
+    check("color value", "\(Clip(text: "#FF000080").color!.map { Int($0 * 255) })", "[255, 0, 0, 128]")
+    check("links", ["https://a.b/c?d=1", " http://x.y ", "a.b", "see https://a.b", "file:///x", "https://", "mailto:a@b.c"].map { Clip(text: $0).link == nil ? "0" : "1" }.joined(), "1100000")
+
+    m.options.media = false; write([(.png, png(50, .green))]); yes("pictures can be turned off", !m.record(pb)); m.options.media = true
+    m.clear(); for s in ["one", "two", "three", "four"] { m.add(Clip(text: s)) }
+    let one = m.clips[3].id, three = m.clips[1].id
+    m.pin(three, true); m.pin(one, true)
+    func order() -> String { m.search("").map(\.text).joined(separator: ",") }
+    check("pins first, in pin order", order(), "three,one,four,two"); check("search keeps pins first", m.search("o").map(\.text).joined(separator: ","), "one,four,two")
+    m.options.limit = 1; check("limit spares pins", order(), "three,one,four"); m.options.limit = 0
+    m.clear(); check("clear spares pins", order(), "three,one"); m.pin(three, false); check("unpin", order(), "one,three")
+    m.add(Clip(text: "x")); m.add(Clip(text: "three")); check("old copy moves up", m.clips.map(\.text).joined(separator: ","), "three,x,one")
+    m.clear(pinnedToo: true); check("clear everything", "\(m.count)", "0")
+    m.add(Clip(text: String(repeating: "é", count: 5000))); yes("lists are shortened, items aren't", m.search("")[0].text.count == 1500 && m.search("")[0].length == 5000 && m.clip(at: 0)!.text.count == 5000)
+}
+// A 1.3 history opens in 1.4
+do {
+    let f = dir.appendingPathComponent("v13.db"); var db: OpaquePointer?
+    sqlite3_open(f.path, &db)
+    sqlite3_exec(db, "CREATE TABLE clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB); CREATE UNIQUE INDEX clips_ord ON clips(ord); INSERT INTO clips(ord, at, text) VALUES (1, 5, 'old'), (2, 6, 'newer')", nil, nil, nil)
+    sqlite3_close(db)
+    let o = History(file: f); o.add(Clip(text: "z"))
+    yes("1.3 history carried over", o.search("").map(\.text) == ["z", "newer", "old"] && o.clip(at: 2)!.kind == .text && o.clip(at: 2)!.date == Date(timeIntervalSince1970: 5))
+    sqlite3_open(f.path, &db)
+    yes("1.3 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, html, rtf) VALUES (9, 1, 'q', NULL, NULL)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
+}
 
 // Speed with 100,000 copies
 do {

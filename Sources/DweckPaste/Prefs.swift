@@ -6,7 +6,8 @@ enum Key {
     static let panelPastes = "panelPastes", menuPastes = "menuPastes", menuClicks = "menuClicks", moveUsed = "moveUsedToTop"
     static let keep = "keepItems", display = "display", ignoreLarge = "ignoreLarge", ignoreSensitive = "ignoreSensitive"
     static let allowBlank = "allowBlank", save = "saveHistory", askClear = "askBeforeClearing"
-    static let icon = "menuIcon", hideIcon = "hideIcon", align = "panelAlignment"
+    static let icon = "menuIcon", hideIcon = "hideIcon"
+    static let release = "onRelease", media = "keepMedia", ignored = "ignoredApps", historyPaused = "historyPaused"
 }
 
 /// What a right-click or Shift-click on the menu bar icon does.
@@ -23,28 +24,25 @@ enum MenuClicks: String, CaseIterable {
     }
 }
 
-enum PanelAlign: String, CaseIterable {
-    case center, left, right, smart
-    var title: String {
-        switch self {
-        case .center: return "Center"
-        case .left: return "Left"
-        case .right: return "Right"
-        case .smart: return "Center single lines, left for the rest"
-        }
-    }
-}
-
 enum Prefs {
     static let d = UserDefaults.standard
     static let defaults: [String: Any] = [
-        Key.sticky: false, Key.wraps: false, Key.newestFirst: true, Key.panelPastes: true, Key.menuPastes: true,
+        Key.wraps: false, Key.newestFirst: true, Key.panelPastes: true, Key.menuPastes: true,
         Key.menuClicks: MenuClicks.rightOptionsShiftSwaps.rawValue, Key.moveUsed: false, Key.keep: 0, Key.display: 10,
         Key.ignoreLarge: true, Key.ignoreSensitive: true, Key.allowBlank: false, Key.save: true, Key.askClear: true,
-        Key.icon: "list.bullet.clipboard", Key.hideIcon: false, Key.align: PanelAlign.smart.rawValue,
+        Key.icon: "list.bullet.clipboard", Key.hideIcon: false, Key.release: Release.moved.rawValue, Key.media: true,
+        Key.ignored: ["com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password"],
         Key.shortcut: Shortcut.standard.stored,
     ]
-    static func register() { d.register(defaults: defaults) }
+    static func register() {
+        d.register(defaults: defaults)
+        if d.bool(forKey: Key.sticky) { d.set(Release.never.rawValue, forKey: Key.release); d.removeObject(forKey: Key.sticky) }    // its name before 1.4
+    }
+    /// With ⌘V as the shortcut, a quick press has to paste.
+    static var release: Release {
+        let r = Release(rawValue: d.string(forKey: Key.release) ?? "") ?? .moved
+        return r == .moved && Shortcut.saved?.isPlainPaste == true ? .always : r
+    }
     static func reset() { for k in defaults.keys { d.removeObject(forKey: k) } }
 
     static var history: HistoryOptions {
@@ -52,7 +50,7 @@ enum Prefs {
         o.limit = d.integer(forKey: Key.keep); o.ignoreLarge = d.bool(forKey: Key.ignoreLarge)
         o.ignoreSensitive = d.bool(forKey: Key.ignoreSensitive); o.allowBlank = d.bool(forKey: Key.allowBlank)
         o.wraps = d.bool(forKey: Key.wraps); o.newestFirst = d.bool(forKey: Key.newestFirst)
-        o.moveUsedToTop = d.bool(forKey: Key.moveUsed); o.save = d.bool(forKey: Key.save)
+        o.moveUsedToTop = d.bool(forKey: Key.moveUsed); o.save = d.bool(forKey: Key.save); o.media = d.bool(forKey: Key.media)
         return o
     }
 

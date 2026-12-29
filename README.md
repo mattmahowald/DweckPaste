@@ -2,7 +2,14 @@
 
 A Mac menu bar app. When you switch to an app, it rewrites what you copied into the format that app pastes best. In Word, Markdown or web bullets become real Word lists in the document's own styles.
 
-It also keeps a clipboard history, with the same features as Jumpcut. Press ⌃⌥V, keep the modifier keys held, tap V to go back through older copies, and let go to paste. Press F while the panel is open, or choose Search History… in the menu, to search. Nothing is dropped from the history unless you set a limit.
+It also keeps a clipboard history of text, links, colors, pictures and files. Press ⌃⌥V to see it as a row of cards.
+
+- Tap the shortcut and type to search, or use the arrow keys. Return pastes, ⇧Return pastes plain text, ⌥Return only copies, and ⌘1 to ⌘9 paste by number.
+- Or keep the shortcut's keys held, tap V to move along, and let go to paste.
+- Space previews, ⌥P pins an item to the front, ⌘Delete removes it, Esc closes.
+- Option-click the menu bar icon to pause the history. Add Shift to skip only the next copy.
+
+Nothing is dropped from the history unless you set a limit.
 
 ## Install
 
@@ -25,7 +32,7 @@ DweckPaste appears as a clipboard icon at the top of your screen, and a welcome 
 
 - Build: `./build.sh` (needs Apple's Command Line Tools), which makes `DweckPaste.app`.
 - Make the installer: `./make-installer.sh` makes `DweckPaste.dmg` for Apple silicon and Intel. The version number is in `build.sh`.
-- Check: `swift run PasteCheck`. For the panel and menu: `./build.sh test`, then `open --env DWECK_SELFTEST=<folder for screenshots> --stdout results.txt DweckPasteTest.app`. Don't run the binary inside the app directly: macOS 26 can then tie its menu bar icon to the app you ran it from, and hide it. It uses the real clipboard.
+- Check: `swift run PasteCheck`. For the bar and menu: `./build.sh test`, then `open --env DWECK_SELFTEST=<folder for screenshots> --stdout results.txt DweckPasteTest.app`. Don't run the binary inside the app directly: macOS 26 can then tie its menu bar icon to the app you ran it from, and hide it. It uses its own clipboard.
 - History is saved unencrypted in `~/Library/Application Support/DweckPaste/history.db`, readable only by you. Nothing is sent anywhere.
 - Copies marked as passwords are not kept or converted. Files, pictures and copies from Office apps are never converted.
 - Pasting for you needs the Accessibility permission. The app is signed ad hoc, so macOS asks again after each new build.

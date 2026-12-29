@@ -6,9 +6,13 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let rules = Rules()
     lazy var history = History(file: Prefs.historyFile, options: Prefs.history)
-    lazy var panel = HistoryPanel(history: history)
-    lazy var searchPanel = SearchPanel(history: history)
-    lazy var watcher = Watcher(front: front?.bundleIdentifier) { [rules] in rules[$0] }
+    lazy var bar = Bar(history: history)
+    #if DEBUG
+    let pb = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
+    #else
+    let pb = NSPasteboard.general
+    #endif
+    lazy var watcher = Watcher(pb, front: front?.bundleIdentifier) { [rules] in rules[$0] }
     private var item: NSStatusItem!
     private var timer: Timer?
     private var window: NSWindow?
@@ -20,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var asked = false
     private var pasting = false
     private var recorded = true                                   // the current copy is in the history
+    private var skipNext = false
 
     private static let jumpcut = "net.sf.Jumpcut"
 
@@ -33,12 +38,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         watcher.onCopy = { [weak self] in
             guard let self else { return }
-            self.recorded = self.history.record(.general)
-            if self.panel.isVisible { self.panel.refresh() }
+            let app = self.watcher.front
+            self.recorded = !Prefs.d.bool(forKey: Key.historyPaused) && !self.skipNext && !(Prefs.d.stringArray(forKey: Key.ignored) ?? []).contains(app ?? "")
+                && self.history.record(self.pb, app: app)
+            if self.skipNext { self.skipNext = false; self.updateIcon() }
+            if self.bar.isVisible { self.bar.model.arrived() }
         }
-        panel.choose = { [weak self] id in self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) }
-        panel.search = { [weak self] in self?.openSearch() }
-        searchPanel.choose = panel.choose
+        bar.choose = { [weak self] id, u in self?.use(id, paste: u != .copy && Prefs.d.bool(forKey: Key.panelPastes), plain: u == .plain) }
+        bar.settings = { [weak self] in self?.openSettings() }
+        recorded = pb.types?.contains(.string) ?? false
         watcher.paused = Prefs.d.bool(forKey: Key.paused)
         applyPrefs()
 
@@ -90,10 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func pressed(_ s: Shortcut) {
         watcher.noticeCopy()
-        // ⌘V still pastes what the history can't hold: files, pictures, passwords.
-        let types = NSPasteboard.general.types ?? []
-        if s.isPlainPaste, !panel.isVisible, !recorded || history.count == 0 || types.contains(.fileURL) || !types.contains(.string) { pressPaste(after: 0); return }
-        panel.pressed(s)
+        // ⌘V still pastes what isn't in the history, such as passwords.
+        if s.isPlainPaste, !bar.isVisible, !recorded || history.count == 0 { pressPaste(after: 0); return }
+        bar.pressed(s)
     }
 
     /// The shortcut may itself be ⌘V, so it steps aside while the real one goes through.
@@ -124,10 +131,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateIcon()
     }
 
-    private func use(_ id: Int64, paste: Bool) {
+    private func use(_ id: Int64, paste: Bool, plain: Bool = false) {
         guard let c = history.clip(id: id) else { return }
         watcher.noticeCopy()
-        watcher.place(c)
+        watcher.place(c, plain: plain)
+        recorded = true
+        history.go(toID: id)
         history.used(id)
         updateIcon()
         guard paste else { return }
@@ -144,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let img = NSImage(systemSymbolName: watcher.converted && base != "scissors" ? base + ".fill" : base, accessibilityDescription: "DweckPaste")
         img?.isTemplate = true
         item.button?.image = img
-        item.button?.appearsDisabled = watcher.paused
+        item.button?.appearsDisabled = watcher.paused || skipNext || Prefs.d.bool(forKey: Key.historyPaused)
     }
 
     // MARK: Menu
@@ -161,6 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .shiftOptionsRightSwaps: options = shift; swapped = right && !shift
         }
         watcher.noticeCopy()
+        // As in Maccy: Option-click pauses the history, Option-Shift-click skips just the next copy.
+        if e?.modifierFlags.contains(.option) == true { if shift { skipOne() } else { pauseHistory() }; return }
         item.menu = menu(options: options)
         item.button?.performClick(nil)
         item.menu = nil         // so the next click comes here again
@@ -168,23 +179,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func menu(options: Bool) -> NSMenu {
         let menu = NSMenu()
-        for c in history.recent(Prefs.d.integer(forKey: Key.display)) {
+        for c in history.search("", limit: Prefs.d.integer(forKey: Key.display)) {
             let m = add(menu, c.title, #selector(chooseClip(_:)))
             m.representedObject = c.id
             m.toolTip = String(c.text.prefix(500))
+            if c.pinned || c.kind != .text { m.image = NSImage(systemSymbolName: c.pinned ? "pin" : c.symbol, accessibilityDescription: c.pinned ? "Pinned" : c.kindName) }
             if options {
                 let sub = NSMenu()
-                for (t, a) in [("Paste", #selector(pasteClip(_:))), ("Copy", #selector(copyClip(_:))), ("Delete", #selector(deleteClip(_:)))] {
+                for (t, a) in [("Paste", #selector(pasteClip(_:))), ("Copy", #selector(copyClip(_:))), (c.pinned ? "Unpin" : "Pin", #selector(pinClip(_:))), ("Delete", #selector(deleteClip(_:)))] {
                     add(sub, t, a).representedObject = c.id
                 }
                 m.submenu = sub
             }
         }
         if history.count == 0 { menu.addItem(NSMenuItem(title: "No copies yet", action: nil, keyEquivalent: "")) }
-        else {
-            add(menu, "Search History…", #selector(openSearch), "f")
+        menu.addItem(.separator())
+        if history.count > 0 {
+            add(menu, "Show All…", #selector(openBar), "f")
             add(menu, "Clear History…", #selector(clearHistory))
         }
+        add(menu, "Pause History", #selector(pauseHistory)).state = Prefs.d.bool(forKey: Key.historyPaused) ? .on : .off
+        add(menu, "Skip the Next Copy", #selector(skipOne)).state = skipNext ? .on : .off
         menu.addItem(.separator())
 
         let converted = watcher.converted
@@ -226,27 +241,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func id(_ s: NSMenuItem) -> Int64 { s.representedObject as? Int64 ?? 0 }
-    @objc private func openSearch() { panel.hide(); searchPanel.open() }
+    @objc private func openBar() { bar.open() }
 
     @objc private func chooseClip(_ s: NSMenuItem) { use(id(s), paste: Prefs.d.bool(forKey: Key.menuPastes) != swapped) }
     @objc private func pasteClip(_ s: NSMenuItem) { use(id(s), paste: true) }
     @objc private func copyClip(_ s: NSMenuItem) { use(id(s), paste: false) }
     @objc private func deleteClip(_ s: NSMenuItem) { history.delete(id(s)) }
 
+    @objc private func pinClip(_ s: NSMenuItem) { if let c = history.clip(id: id(s)) { history.pin(c.id, !c.pinned) } }
+    @objc private func pauseHistory() { Prefs.d.set(!Prefs.d.bool(forKey: Key.historyPaused), forKey: Key.historyPaused); updateIcon() }
+    @objc private func skipOne() { skipNext.toggle(); updateIcon() }
+
     @objc private func clearHistory() {
+        let pins = history.pinned, n = history.unpinned
+        var all = false
         if Prefs.d.bool(forKey: Key.askClear) {
             let a = NSAlert()
             a.messageText = "Clear the clipboard history?"
-            a.informativeText = history.count == 1 ? "This deletes 1 item and can’t be undone." : "This deletes all \(history.count.formatted()) items and can’t be undone."
+            a.informativeText = "This deletes \(n == 1 ? "1 item" : "\(n.formatted()) items") and can’t be undone." + (pins > 0 ? " Pinned items are kept." : "")
             a.addButton(withTitle: "Clear History").hasDestructiveAction = true
+            let box = NSButton(checkboxWithTitle: "Delete pinned items too (\(pins.formatted()))", target: nil, action: nil)
+            if pins > 0 { a.accessoryView = box }
             a.addButton(withTitle: "Cancel")
             a.showsSuppressionButton = true
             NSApp.activate(ignoringOtherApps: true)
             guard a.runModal() == .alertFirstButtonReturn else { return }
+            all = pins > 0 && box.state == .on
             if a.suppressionButton?.state == .on { Prefs.d.set(false, forKey: Key.askClear) }
         }
-        if let top = history.clip(at: 0) { watcher.forget(top.text) }
-        history.clear()
+        if let top = history.clip(at: 0), all || !top.pinned { if top.kind == .text { watcher.forget(top.text) } else if recorded { watcher.forgetAll() } }
+        history.clear(pinnedToo: all)
         updateIcon()
     }
 
@@ -275,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openPrivacy() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")!) }
 
     @objc private func openSettings() {
-        panel.hide()
+        bar.hide()
         if window == nil {
             let w = NSWindow(contentViewController: SettingsTabs(rules: rules, history: history))
             w.styleMask = [.titled, .closable]

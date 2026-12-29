@@ -1,0 +1,228 @@
+import AppKit
+import PasteCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// An app's name, icon and a color taken from the icon, dark enough for white text.
+struct Source {
+    let name: String, icon: NSImage?, tint: Color
+    private static var known: [String: Source] = [:]
+    static func of(_ id: String?) -> Source {
+        guard let id else { return Source(name: "", icon: nil, tint: Color(red: 0.36, green: 0.40, blue: 0.46)) }
+        if let s = known[id] { return s }
+        let icon = Rules.url(id).map { NSWorkspace.shared.icon(forFile: $0.path) }
+        let s = Source(name: Rules.name(id), icon: icon, tint: icon.map(tint) ?? of(nil).tint)
+        known[id] = s
+        return s
+    }
+    private static func tint(_ i: NSImage) -> Color {
+        let n = 24, r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r)
+        i.draw(in: NSRect(x: 0, y: 0, width: n, height: n))
+        NSGraphicsContext.restoreGraphicsState()
+        // Colorful pixels count most, so a white icon with a blue mark comes out blue.
+        var sum = [0.0, 0, 0], total = 0.0
+        for x in 0..<n { for y in 0..<n {
+            guard let c = r.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.alphaComponent > 0.5 else { continue }
+            let w = pow(c.saturationComponent, 2) * c.brightnessComponent + 0.005
+            sum[0] += c.redComponent * w; sum[1] += c.greenComponent * w; sum[2] += c.blueComponent * w; total += w
+        } }
+        guard total > 0 else { return of(nil).tint }
+        var v = sum.map { $0 / total }
+        // White text needs a contrast of at least 4.5 to 1.
+        func light(_ v: [Double]) -> Double { zip(v, [0.2126, 0.7152, 0.0722]).reduce(0) { $0 + ($1.0 <= 0.04045 ? $1.0 / 12.92 : pow(($1.0 + 0.055) / 1.055, 2.4)) * $1.1 } }
+        while light(v) > 0.18 { v = v.map { $0 * 0.95 } }
+        return Color(red: v[0], green: v[1], blue: v[2])
+    }
+}
+
+extension Clip {
+    var kindName: String {
+        switch kind {
+        case .image: return "Picture"
+        case .files: return files.count == 1 ? (files[0].hasDirectoryPath ? "Folder" : "File") : "\(files.count) files"
+        case .text: return color != nil ? "Color" : link != nil ? "Link" : "Text"
+        }
+    }
+    var symbol: String {
+        switch kind {
+        case .image: return "photo"
+        case .files: return "doc"
+        case .text: return color != nil ? "paintpalette" : link != nil ? "link" : "text.alignleft"
+        }
+    }
+    var detail: String {
+        switch kind {
+        case .image: return text.replacingOccurrences(of: "Picture ", with: "")
+        case .files: return files.first?.deletingLastPathComponent().lastPathComponent ?? ""
+        case .text: return color != nil || link != nil ? "" : "\(length.formatted()) character\(length == 1 ? "" : "s")"
+        }
+    }
+    var ago: String {
+        guard let date else { return "" }
+        return -date.timeIntervalSinceNow < 60 ? "Just now" : date.formatted(.relative(presentation: .named, unitsStyle: .wide))
+    }
+    /// Chosen by file type alone, so nothing on disk is opened.
+    static func icon(_ u: URL) -> NSImage { NSWorkspace.shared.icon(for: u.hasDirectoryPath ? .folder : UTType(filenameExtension: u.pathExtension) ?? .data) }
+}
+
+struct BarView: View {
+    @ObservedObject var model: BarModel
+    let act: (Clip, Bar.Action) -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Type to search", text: $model.query).textFieldStyle(.plain).focused($focused)
+                    if !model.query.isEmpty {
+                        Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel("Clear search")
+                    }
+                }
+                .font(.system(size: 14)).padding(.horizontal, 12).frame(width: 300, height: 32)
+                .background(Capsule().fill(.primary.opacity(0.07)))
+                Spacer()
+                HStack(spacing: 14) { hint("↩", Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin") }
+            }
+            .padding(.horizontal, 20)
+            if model.clips.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: model.query.isEmpty ? "list.bullet.clipboard" : "magnifyingglass").font(.title).foregroundStyle(.tertiary)
+                    Text(model.query.isEmpty ? "Copy something and it will show up here." : "Nothing matches “\(model.query)”.").foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { cards }
+        }
+        .padding(.vertical, 16)
+        .onAppear { focused = true }
+    }
+
+    private func hint(_ k: String, _ t: String) -> some View {
+        HStack(spacing: 5) {
+            Text(k).font(.system(size: 11, weight: .medium, design: .rounded)).padding(.horizontal, 5).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(.primary.opacity(0.08)))
+            Text(t).font(.system(size: 12))
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private var cards: some View {
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 14) {
+                    ForEach(Array(model.clips.enumerated()), id: \.element.id) { i, c in
+                        CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history)
+                            .onTapGesture { act(c, .use(.normal)) }
+                            .contextMenu {
+                                Button("Paste") { act(c, .use(.normal)) }
+                                if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
+                                Button("Copy") { act(c, .use(.copy)) }
+                                Divider()
+                                Button("Preview") { act(c, .preview) }
+                                Button(c.pinned ? "Unpin" : "Pin") { act(c, .pin) }
+                                Divider()
+                                Button("Delete") { act(c, .delete) }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(i == model.selected ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { act(c, .use(.normal)) }
+                            .onAppear { if i == model.clips.count - 1 { act(c, .more) } }
+                    }
+                }
+                .padding(.horizontal, 20).padding(.vertical, 4)
+            }
+            .onAppear { go(scroll) }
+            .onChange(of: model.selected) { go(scroll) }
+            .onChange(of: model.query) { go(scroll) }
+        }
+    }
+    private func go(_ s: ScrollViewProxy) { if let id = model.clip?.id { s.scrollTo(id, anchor: model.selected == 0 ? .trailing : nil) } }
+}
+
+struct CardView: View {
+    let clip: Clip, number: Int?, selected: Bool, history: History
+    private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+    var body: some View {
+        let from = Source.of(clip.app)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(clip.kindName).font(.system(size: 13, weight: .semibold))
+                        if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
+                    }
+                    if clip.date != nil { Text(clip.ago).font(.system(size: 11)).opacity(0.9) }
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                if let i = from.icon { Image(nsImage: i).resizable().frame(width: 32, height: 32).accessibilityLabel("from \(from.name)") }
+                else { Image(systemName: clip.symbol).font(.system(size: 15, weight: .medium)).opacity(0.8).accessibilityHidden(true) }
+            }
+            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 46).background(from.tint)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+            HStack {
+                Text(clip.detail).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if let number { Text("⌘\(number)").accessibilityHidden(true) }
+            }
+            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).frame(height: 26)
+        }
+        .frame(width: 214, height: 212)
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 4 : 1))
+        .contentShape(shape)
+        .help(from.name.isEmpty ? "" : "Copied from \(from.name)")
+    }
+
+    @ViewBuilder private var content: some View {
+        if clip.kind == .image {
+            if let i = history.thumb(clip.id).flatMap(NSImage.init(data:)) { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).padding(8) }
+        } else if clip.kind == .files {
+            VStack(spacing: 8) {
+                if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 56, height: 56) }
+                Text(clip.title).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 12)
+        } else if let c = clip.color {
+            Text(clip.text.trimmingCharacters(in: .whitespacesAndNewlines)).font(.system(size: 17, weight: .semibold, design: .monospaced))
+                .padding(.horizontal, 10).padding(.vertical, 5).background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(red: c[0], green: c[1], blue: c[2], opacity: c[3]))
+        } else if let u = clip.link {
+            VStack(alignment: .leading, spacing: 5) {
+                Image(systemName: "link").font(.system(size: 18, weight: .medium)).foregroundStyle(.tint)
+                Text((u.host ?? "").replacingOccurrences(of: "www.", with: "")).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(clip.text).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
+        } else {
+            Text(clip.text.trimmingCharacters(in: .newlines)).font(.system(size: 12.5)).lineSpacing(1.5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, 12).padding(.top, 10)
+        }
+    }
+}
+
+struct PreviewView: View {
+    let clip: Clip, image: NSImage?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(clip.kindName).font(.headline)
+                Spacer()
+                Text([Source.of(clip.app).name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else {
+                ScrollView {
+                    Text(clip.text.prefix(20_000)).font(.system(size: 13)).lineSpacing(2).textSelection(.disabled).frame(maxWidth: .infinity, alignment: .leading)
+                    if clip.length > 20_000 { Text("Showing the first 20,000 characters.").foregroundStyle(.secondary).padding(.top, 8) }
+                }
+            }
+        }
+        .padding(16)
+    }
+}

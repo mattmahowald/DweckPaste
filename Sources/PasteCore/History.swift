@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import SQLite3
 
 /// One remembered copy. Formatting is kept so an old copy still pastes well.
 public struct Clip {
@@ -7,15 +9,55 @@ public struct Clip {
     public var html: Data?
     public var rtf: Data?
     public var date: Date?
-    public init(text: String, html: Data? = nil, rtf: Data? = nil) { self.text = text; self.html = html; self.rtf = rtf }
+    public enum Kind: Int { case text, image, files }
+    public var kind = Kind.text
+    public var app: String?         // bundle identifier of the app it was copied from
+    public var pinned = false
+    public var image: Data?         // the picture itself, only when fetched by id
+    public var length = 0           // full length of the text; lists carry only its beginning
+    public init(text: String, html: Data? = nil, rtf: Data? = nil) { self.text = text; self.html = html; self.rtf = rtf; length = text.count }
+
+    /// A picture. Nil when the data isn't one.
+    public init?(image: Data) {
+        guard let s = CGImageSourceCreateWithData(image as CFData, nil),
+              let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any],
+              let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        self.init(text: "Picture \(w) × \(h)")
+        kind = .image; self.image = image
+    }
+    /// Files, remembered by where they are. Folders keep a trailing slash.
+    public init(files: [URL]) {
+        self.init(text: files.map { $0.path + ($0.hasDirectoryPath && $0.path != "/" ? "/" : "") }.joined(separator: "\n"))
+        kind = .files
+    }
+    public var files: [URL] { kind == .files ? text.split(separator: "\n").map { URL(fileURLWithPath: String($0), isDirectory: $0.hasSuffix("/")) } : [] }
 
     /// First line, short enough for a menu.
     public var title: String { firstLine(40) }
     public func firstLine(_ max: Int) -> String {
+        if kind == .files, let f = files.first { let n = files.count; return f.lastPathComponent + (n > 1 ? " and \(n - 1) more" : "") }
         let line = text.drop(while: \.isWhitespace).prefix(while: { !$0.isNewline })
         if line.isEmpty { return "(blank)" }
         let p = line.prefix(max)
         return p.endIndex < line.endIndex ? p + "…" : String(p)
+    }
+}
+
+extension Clip {
+    /// The web address, when the copy is nothing else.
+    public var link: URL? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard kind == .text, t.count < 2_100, !t.contains(where: \.isWhitespace), let u = URL(string: t),
+              ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host?.isEmpty == false else { return nil }
+        return u
+    }
+    /// Red, green, blue and opacity for a hex color such as #1A2B3C. Without the # it needs both letters and digits, so words don't count.
+    public var color: [Double]? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)[...]
+        let hash = t.hasPrefix("#"); if hash { t = t.dropFirst() }
+        guard kind == .text, t.allSatisfy({ $0.isASCII && $0.isHexDigit }), hash ? [3, 6, 8].contains(t.count) : t.count == 6 && t.contains(where: \.isLetter) && t.contains(where: \.isNumber) else { return nil }
+        let full = t.count == 3 ? t.map { "\($0)\($0)" }.joined() : String(t), n = UInt64(full, radix: 16)!, v = full.count == 6 ? n << 8 | 255 : n
+        return [24, 16, 8, 0].map { Double(v >> $0 & 255) / 255 }
     }
 }
 
@@ -28,6 +70,7 @@ public struct HistoryOptions {
     public var newestFirst = true       // jump to the newest copy, or stay on the last one used
     public var moveUsedToTop = false
     public var save = true
+    public var media = true             // pictures and files
     public init() {}
 }
 
@@ -67,11 +110,17 @@ public final class History {
         return Store(file: nil)!
     }
 
-    private static let columns = "id, text, html, rtf, at"
+    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text)"
+    /// For lists: no formatting, and only the start of long texts.
+    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text)"
     private static func clip(_ s: OpaquePointer) -> Clip {
         func open(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data } }
         var c = Clip(text: Store.text(s, 1), html: open(Store.data(s, 2)), rtf: open(Store.data(s, 3)))
         c.id = Store.id(s); c.date = Store.date(s, 4)
+        c.kind = .init(rawValue: Int(sqlite3_column_int64(s, 5))) ?? .text
+        c.app = sqlite3_column_type(s, 6) == SQLITE_NULL ? nil : Store.text(s, 6)
+        c.pinned = sqlite3_column_type(s, 7) != SQLITE_NULL
+        c.length = Int(sqlite3_column_int64(s, 8))
         return c
     }
     private func list(_ sql: String, _ args: [Any?]) -> [Clip] { var o: [Clip] = []; store.run(sql, args) { o.append(Self.clip($0)) }; return o }
@@ -82,52 +131,89 @@ public final class History {
         return i <= count / 2 ? list("SELECT \(Self.columns) FROM clips ORDER BY ord DESC LIMIT 1 OFFSET ?", [i]).first
                               : list("SELECT \(Self.columns) FROM clips ORDER BY ord LIMIT 1 OFFSET ?", [count - 1 - i]).first
     }
-    public func clip(id: Int64) -> Clip? { list("SELECT \(Self.columns) FROM clips WHERE id = ?", [id]).first }
+    public func clip(id: Int64) -> Clip? {
+        var c = list("SELECT \(Self.columns) FROM clips WHERE id = ?", [id]).first
+        if c?.kind == .image { store.run("SELECT data FROM clips WHERE id = ?", [id]) { c?.image = Store.data($0, 0) } }
+        return c
+    }
+    /// A small version of a picture.
+    public func thumb(_ id: Int64) -> Data? { var d: Data?; store.run("SELECT thumb FROM clips WHERE id = ?", [id]) { d = Store.data($0, 0) }; return d }
     public var current: Clip? { clip(at: position) }
     public func recent(_ n: Int) -> [Clip] { list("SELECT \(Self.columns) FROM clips ORDER BY ord DESC LIMIT ?", [n]) }
 
-    /// Newest copies containing every word of `query`. Formatting is left out.
+    /// Pinned copies, then the newest, that contain every word of `query`. Formatting is left out.
     public func search(_ query: String, limit: Int = 200) -> [Clip] {
         let words = query.split(whereSeparator: \.isWhitespace).map {
             "%" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
         }
-        let test = words.isEmpty ? "" : "WHERE " + words.map { _ in "text LIKE ? ESCAPE '\\'" }.joined(separator: " AND ")
-        return list("SELECT id, text, NULL, NULL, at FROM clips \(test) ORDER BY ord DESC LIMIT ?", words + [limit])
+        let test = words.map { _ in " AND text LIKE ? ESCAPE '\\'" }.joined()
+        let pins = list("SELECT \(Self.brief) FROM clips WHERE pin IS NOT NULL\(test) ORDER BY pin LIMIT ?", words + [limit])
+        guard pins.count < limit else { return pins }
+        return pins + list("SELECT \(Self.brief) FROM clips WHERE pin IS NULL\(test) ORDER BY ord DESC LIMIT ?", words + [limit - pins.count])
     }
 
     // MARK: Recording
 
     /// Remembers what is on the pasteboard, unless it should be ignored.
     @discardableResult
-    public func record(_ pb: NSPasteboard) -> Bool {
-        for item in pb.pasteboardItems ?? [] {
-            let types = Set(item.types.map(\.rawValue))
-            if !types.isDisjoint(with: Self.transient) { continue }
-            if options.ignoreSensitive && !types.isDisjoint(with: Self.sensitive) { continue }
+    public func record(_ pb: NSPasteboard, app: String? = nil) -> Bool {
+        let items = (pb.pasteboardItems ?? []).filter { i in
+            let types = Set(i.types.map(\.rawValue))
+            return types.isDisjoint(with: Self.transient) && !(options.ignoreSensitive && !types.isDisjoint(with: Self.sensitive))
+        }
+        func keep(_ c: Clip) -> Bool { var c = c; c.app = app; return add(c) }
+        if options.media {
+            let files = items.compactMap { $0.string(forType: .fileURL).flatMap(URL.init(string:)).flatMap { ($0 as NSURL).filePathURL } }
+            if !files.isEmpty { return keep(Clip(files: files)) }
+        }
+        for item in items {
+            let words = item.string(forType: .string) ?? ""
+            // Browsers add the address to a copied picture. Word and Excel add a picture to copied text, which stays text.
+            if options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil, let png = Self.png(item) {
+                if options.ignoreLarge && png.count > 20_000_000 { continue }
+                if let c = Clip(image: png) { return keep(c) }
+            }
             guard let text = item.string(forType: .string) else { continue }
             if text.isEmpty || !options.allowBlank && text.allSatisfy(\.isWhitespace) { continue }
             if options.ignoreLarge && text.count > 50_000 { continue }
             func extra(_ t: NSPasteboard.PasteboardType) -> Data? { item.data(forType: t).flatMap { $0.count <= 500_000 ? $0 : nil } }
-            add(Clip(text: text, html: extra(.html), rtf: extra(.rtf)))
-            return true
+            return keep(Clip(text: text, html: extra(.html), rtf: extra(.rtf)))
         }
         return false
     }
 
-    public func add(_ c: Clip) {
-        if let top = clip(at: 0), top.text == c.text {      // the same thing copied twice
-            store.run("UPDATE clips SET html = ?, rtf = ?, at = ? WHERE id = ?", [pack(c.html), pack(c.rtf), Date().timeIntervalSince1970, top.id])
-            return
+    private static func png(_ i: NSPasteboardItem) -> Data? {
+        i.data(forType: .png) ?? i.data(forType: .tiff).flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+    }
+    private static func small(_ d: Data) -> Data? {
+        guard let s = CGImageSourceCreateWithData(d as CFData, nil),
+              let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                                 kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary) else { return nil }
+        return NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])
+    }
+
+    /// Copying something already here moves it to the top instead of adding it twice. False when it couldn't be stored.
+    @discardableResult
+    public func add(_ c: Clip) -> Bool {
+        var same: Int64?
+        if let d = c.image { store.run("SELECT id FROM clips WHERE kind = 1 AND length(data) = ? AND data = ? LIMIT 1", [d.count, d]) { same = Store.id($0) } }
+        else { store.run("SELECT id FROM clips WHERE text = ? AND kind = ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue]) { same = Store.id($0) } }
+        if let same {
+            store.run("UPDATE clips SET html = ?, rtf = ?, at = ?, app = ? WHERE id = ?", [pack(c.html), pack(c.rtf), Date().timeIntervalSince1970, c.app, same])
+            raise(same)
+            if options.newestFirst { position = 0 }
+            return true
         }
-        guard insert(c, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date()) else { return }
+        guard insert(c, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date()) else { return false }
         position = options.newestFirst ? 0 : position + 1
         trim(); clamp()
+        return true
     }
 
     private func pack(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).compressed(using: .lzfse) as Data } }
     private func insert(_ c: Clip, _ ord: String, _ date: Date?) -> Bool {
-        guard store.run("INSERT INTO clips(ord, at, text, html, rtf) VALUES (\(ord), ?, ?, ?, ?)",
-                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf)]) else { return false }
+        guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?)",
+                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image]) else { return false }
         count += 1
         return true
     }
@@ -144,9 +230,17 @@ public final class History {
     public func seed(_ clips: [Clip]) { _ = append(clips) }
 
     private func trim() {
-        guard options.limit > 0, count > options.limit else { return }
-        store.run("DELETE FROM clips WHERE ord <= (SELECT ord FROM clips ORDER BY ord DESC LIMIT 1 OFFSET ?)", [options.limit])
+        guard options.limit > 0, unpinned > options.limit else { return }
+        store.run("DELETE FROM clips WHERE pin IS NULL AND ord <= (SELECT ord FROM clips WHERE pin IS NULL ORDER BY ord DESC LIMIT 1 OFFSET ?)", [options.limit])
         recount()
+    }
+    public var pinned: Int { store.number("SELECT count(*) FROM clips WHERE pin IS NOT NULL") }
+    public var unpinned: Int { count - pinned }
+
+    /// Pinned copies come first and are never removed by the limit or by clearing.
+    public func pin(_ id: Int64, _ on: Bool) {
+        store.run("UPDATE clips SET pin = \(on ? "(SELECT coalesce(max(pin), 0) + 1 FROM clips)" : "NULL") WHERE id = ?", [id])
+        if !on { trim() }
     }
     private func recount() { count = store.number("SELECT count(*) FROM clips"); clamp() }
 
@@ -158,6 +252,8 @@ public final class History {
         if abs(n) == 1 && options.wraps { position = (p + count) % count } else { position = p; clamp() }
     }
     public func go(to p: Int) { position = p; clamp() }
+    public func go(toID id: Int64) { if number(id) > 0 { go(to: index(of: id)) } }
+    private func number(_ id: Int64) -> Int { store.number("SELECT count(*) FROM clips WHERE id = ?", [id]) }
     private func clamp() { position = max(0, min(position, count - 1)) }
     private func index(of id: Int64) -> Int { store.number("SELECT count(*) FROM clips WHERE ord > (SELECT ord FROM clips WHERE id = ?)", [id]) }
 
@@ -169,12 +265,15 @@ public final class History {
         recount()
     }
 
-    public func clear() { store.run("DELETE FROM clips"); store.exec("VACUUM"); recount() }
+    public func clear(pinnedToo: Bool = false) { store.run("DELETE FROM clips" + (pinnedToo ? "" : " WHERE pin IS NULL")); store.exec("VACUUM"); recount() }
 
     /// Call after a clip has been used.
     public func used(_ id: Int64) {
-        guard options.moveUsedToTop, clip(id: id) != nil else { return }
+        if options.moveUsedToTop, number(id) > 0 { raise(id) }
+    }
+    private func raise(_ id: Int64) {
         let i = index(of: id)
+        guard i > 0 else { return }
         store.run("UPDATE clips SET ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?", [id])
         position = i == position ? 0 : i > position ? position + 1 : position
         clamp()
