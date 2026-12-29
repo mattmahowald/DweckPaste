@@ -336,6 +336,45 @@ check("placing is not a new copy", "\(copies)", "0")
 put([.string: "- z"]); w.activated("word"); check("real copy counted once", "\(copies)", "1")
 w.forget("- z"); yes("forget empties clipboard", pb.string(forType: .string) == nil && !w.converted)
 w.activated("slack"); w.activated("word"); yes("stays empty", pb.string(forType: .string) == nil)
+// Pasting in order, and several copies as one
+do {
+    var s = PasteStack()
+    s.add(1); yes("nothing waits before it is started", s.ids.isEmpty && !s.active)
+    s.start(); for i in [3, 1, 2, 1] as [Int64] { s.add(i) }
+    check("oldest first, each once", "\(s.ids)", "[3, 1, 2]")
+    s.remove(3); check("then the next", "\(s.next!) \(s.active)", "1 true")
+    s.remove(2); s.remove(9); check("one taken out of turn leaves the rest in order", "\(s.ids)", "[1]")
+    s.add(7); s.remove(1); check("a copy made meanwhile joins the end", "\(s.next!)", "7")
+    s.remove(7); yes("the last one ends it", !s.active && s.next == nil)
+    s.add(8); yes("and nothing more is collected", s.ids.isEmpty)
+    s.start(); s.add(4); s.stop(); yes("stopping empties it", s.ids.isEmpty && !s.active)
+
+    let list = Clip(text: "- a\n- b\n"), steps = Clip(text: "1. c\n2. d"), words = Clip(text: "2 * 3")
+    var pw = Clip(text: "hunter2"); pw.secret = true
+    let file = Clip(files: [URL(fileURLWithPath: "/tmp/a.txt")])
+    check("joined by a line break, in the order given", Clip.merged([steps, list, words])!.text, "1. c\n2. d\n- a\n- b\n2 * 3")
+    yes("plain copies stay plain", Clip.merged([list, steps])!.html == nil)
+    check("passwords and files are left out", Clip.merged([list, pw, file, words])!.text, "- a\n- b\n2 * 3")
+    yes("nothing left, nothing made", Clip.merged([pw, file]) == nil && Clip.merged([]) == nil)
+    let rich = Clip(text: "Title\nx", html: Data("<p><b>Title</b></p><ul><li>x</li></ul>".utf8))
+    let office = Clip(text: "- kept as typed", html: Data("<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><p>- kept as typed</p></html>".utf8))
+    check("each part keeps its own formatting", body(String(decoding: Clip.merged([rich, steps, words, office])!.html!, as: UTF8.self)),
+          "<p><strong>Title</strong></p><ul><li>x</li></ul><ol><li>c</li><li>d</li></ol><p>2 * 3</p><p>- kept as typed</p>")
+    check("and its plain text", Clip.merged([rich, steps])!.text, "Title\nx\n1. c\n2. d")
+
+    w.activated("word"); w.place(Clip.merged([list, steps])!)
+    yes("a block of Markdown copies becomes Word lists", now() == "word" && pb.string(forType: .rtf)!.contains("\\ls1") && pb.string(forType: .rtf)!.contains("\\ls2"))
+    w.place(Clip.merged([rich, steps])!); yes("so does a block with rich parts", now() == "word" && pb.string(forType: .rtf)!.contains("\\ls2"))
+    w.activated("terminal"); w.place(Clip.merged([list, steps])!); check("the block is left alone where there is no rule", pb.string(forType: .string)!, "- a\n- b\n1. c\n2. d")
+
+    let h = History(file: nil); h.options.passwords = .once
+    h.add(Clip(text: "first")); let first = h.latest!
+    put([.string: "hunter2", .init("org.nspasteboard.ConcealedType"): ""]); h.record(pb); let secret = h.latest!
+    h.add(Clip(text: "second", html: Data("<b>second</b>".utf8))); let second = h.latest!
+    let shown = h.listed([second, 999, secret, first])
+    check("listed in the order asked, without the missing", shown.map(\.title).joined(separator: ","), "second,Password,first")
+    yes("with nothing of the password", shown[1].text.isEmpty && shown[0].html == nil)
+}
 pb.releaseGlobally()
 
 // Never hang or crash on broken input
