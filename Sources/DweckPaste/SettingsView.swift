@@ -7,8 +7,8 @@ final class SettingsTabs: NSTabViewController {
     init(rules: Rules, history: History) {
         super.init(nibName: nil, bundle: nil)
         tabStyle = .toolbar
-        add("General", "gearshape", 580, GeneralTab())
-        add("History", "clock", 620, HistoryTab(history: history))
+        add("General", "gearshape", 660, GeneralTab())
+        add("History", "clock", 690, HistoryTab(history: history))
         add("App Rules", "list.bullet", 520, RulesView(rules: rules))
         add("Ignored Apps", "hand.raised", 420, IgnoredView())
     }
@@ -35,20 +35,21 @@ struct GeneralTab: View {
     @AppStorage(Key.icon) private var icon = "list.bullet.clipboard"
     @AppStorage(Key.hideIcon) private var hideIcon = false
     @State private var login = SMAppService.mainApp.status == .enabled
-    @State private var plainPaste = Shortcut.saved?.isPlainPaste == true
+    @State private var plainPaste = Shortcut.saved(Key.simple)?.isPlainPaste == true
     @State private var asking = false
     @State private var problem: String?
 
     var body: some View {
         Form {
-            Section("History shortcut") {
+            Section("Shortcuts") {
                 LabeledContent {
-                    ShortcutField()
+                    ShortcutField(Key.simple, "Simple list")
                 } label: {
-                    Text("Shortcut")
-                    if plainPaste { Text("Every ⌘V will go through your history. Anything not in it, like a password, still pastes normally.") }
+                    Text("Simple list")
+                    Text(plainPaste ? "A quick ⌘V pastes as usual. Hold ⌘ to see your history, and let go to paste. Tap F to search." : "A quick press pastes the latest copy. Hold the keys to see your history, and tap F to search.")
                 }
-                Picker("When I let go of the keys", selection: $release) { ForEach(Release.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }
+                LabeledContent("Cards") { ShortcutField(Key.shortcut, "Cards") }
+                Picker("When I let go of the Cards keys", selection: $release) { ForEach(Release.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }
                 Toggle("Paste the item I choose", isOn: $panelPastes)
                 Toggle("Wrap around at the ends of the list", isOn: $wraps)
                 Picker("After a new copy, start at", selection: $newestFirst) {
@@ -83,7 +84,7 @@ struct GeneralTab: View {
             }
         }
         .formStyle(.grouped)
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in plainPaste = Shortcut.saved?.isPlainPaste == true }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in plainPaste = Shortcut.saved(Key.simple)?.isPlainPaste == true }
         .confirmationDialog("Reset all settings?", isPresented: $asking) {
             Button("Reset", role: .destructive) { Prefs.reset() }
         } message: { Text("Your history and app rules are kept.") }
@@ -98,7 +99,8 @@ struct HistoryTab: View {
     @AppStorage(Key.display) private var display = 10
     @AppStorage(Key.moveUsed) private var moveUsed = false
     @AppStorage(Key.save) private var save = true
-    @AppStorage(Key.ignoreSensitive) private var ignoreSensitive = true
+    @AppStorage(Key.passwords) private var passwords = HistoryOptions.Passwords.once.rawValue
+    @AppStorage(Key.previews) private var previews = true
     @AppStorage(Key.ignoreLarge) private var ignoreLarge = true
     @AppStorage(Key.allowBlank) private var allowBlank = false
     @AppStorage(Key.askClear) private var askClear = true
@@ -123,7 +125,18 @@ struct HistoryTab: View {
             }
             Section("What to keep") {
                 Toggle("Pictures and files", isOn: $media)
-                Toggle("Ignore passwords and other sensitive copies", isOn: $ignoreSensitive)
+                Picker(selection: $passwords) {
+                    Text("For one paste").tag(HistoryOptions.Passwords.once.rawValue)
+                    Text("Never").tag(HistoryOptions.Passwords.never.rawValue)
+                    Text("Like other copies").tag(HistoryOptions.Passwords.always.rawValue)
+                } label: {
+                    Text("Keep passwords")
+                    Text(passwords == HistoryOptions.Passwords.always.rawValue ? "Saved to disk, readable by anyone using this account." : passwords == HistoryOptions.Passwords.once.rawValue ? "Never saved to disk. Gone after 5 minutes if not pasted." : "Copies marked as passwords are ignored.")
+                }
+                Toggle(isOn: $previews) {
+                    Text("Show link previews")
+                    Text("Visits a copied link’s website to get its title and picture. Private links are skipped.")
+                }
                 Toggle(isOn: $ignoreLarge) {
                     Text("Ignore very large copies")
                     Text("Text over 50,000 characters, or pictures over 20 MB.")

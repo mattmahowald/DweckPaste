@@ -14,6 +14,8 @@ public struct Clip {
     public var app: String?         // bundle identifier of the app it was copied from
     public var pinned = false
     public var image: Data?         // the picture itself, only when fetched by id
+    public var page: String?        // a link's page title; empty when it has none, nil when not looked up
+    public var secret = false       // a password: never saved, and its text is left out of lists
     public var length = 0           // full length of the text; lists carry only its beginning
     public init(text: String, html: Data? = nil, rtf: Data? = nil) { self.text = text; self.html = html; self.rtf = rtf; length = text.count }
 
@@ -35,6 +37,7 @@ public struct Clip {
     /// First line, short enough for a menu.
     public var title: String { firstLine(40) }
     public func firstLine(_ max: Int) -> String {
+        if secret { return "Password" }
         if kind == .files, let f = files.first { let n = files.count; return f.lastPathComponent + (n > 1 ? " and \(n - 1) more" : "") }
         let line = text.drop(while: \.isWhitespace).prefix(while: { !$0.isNewline })
         if line.isEmpty { return "(blank)" }
@@ -61,10 +64,14 @@ extension Clip {
     }
 }
 
+private extension Int { var asID: Int64 { Int64(self) } }
+
 public struct HistoryOptions {
     public var limit = 0                // 0 keeps everything
     public var ignoreLarge = true
-    public var ignoreSensitive = true
+    /// Copies marked as passwords: keep in memory for one paste, never keep, or keep like any other.
+    public enum Passwords: String { case once, never, always }
+    public var passwords = Passwords.never
     public var allowBlank = false
     public var wraps = false
     public var newestFirst = true       // jump to the newest copy, or stay on the last one used
@@ -110,9 +117,9 @@ public final class History {
         return Store(file: nil)!
     }
 
-    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text)"
+    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page"
     /// For lists: no formatting, and only the start of long texts.
-    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text)"
+    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page"
     private static func clip(_ s: OpaquePointer) -> Clip {
         func open(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data } }
         var c = Clip(text: Store.text(s, 1), html: open(Store.data(s, 2)), rtf: open(Store.data(s, 3)))
@@ -121,6 +128,7 @@ public final class History {
         c.app = sqlite3_column_type(s, 6) == SQLITE_NULL ? nil : Store.text(s, 6)
         c.pinned = sqlite3_column_type(s, 7) != SQLITE_NULL
         c.length = Int(sqlite3_column_int64(s, 8))
+        c.page = sqlite3_column_type(s, 9) == SQLITE_NULL ? nil : Store.text(s, 9)
         return c
     }
     private func list(_ sql: String, _ args: [Any?]) -> [Clip] { var o: [Clip] = []; store.run(sql, args) { o.append(Self.clip($0)) }; return o }
@@ -132,34 +140,76 @@ public final class History {
                               : list("SELECT \(Self.columns) FROM clips ORDER BY ord LIMIT 1 OFFSET ?", [count - 1 - i]).first
     }
     public func clip(id: Int64) -> Clip? {
+        if id < 0 { return secrets.first { $0.id == id } }
         var c = list("SELECT \(Self.columns) FROM clips WHERE id = ?", [id]).first
         if c?.kind == .image { store.run("SELECT data FROM clips WHERE id = ?", [id]) { c?.image = Store.data($0, 0) } }
         return c
     }
+    /// What was found at a link: its title and a small picture.
+    public func setPage(_ id: Int64, _ title: String, _ image: Data?) {
+        store.run("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
+    }
+
+    // MARK: Passwords
+
+    /// Kept in memory only. Their ids are negative.
+    private var secrets: [Clip] = []
+    private var nextSecret: Int64 = -1
+    /// The most recently recorded copy.
+    public private(set) var latest: Int64?
+    public func isSecret(_ id: Int64?) -> Bool { id.map { i in secrets.contains { $0.id == i } } ?? false }
+
+    private func addSecret(_ text: String, _ app: String?) {
+        secrets.removeAll { $0.text == text }
+        var c = Clip(text: text); c.id = nextSecret; c.secret = true; c.app = app; c.date = Date()
+        nextSecret -= 1; secrets.insert(c, at: 0); latest = c.id
+    }
+    /// Drops passwords nobody pasted in time. Returns the ids that went.
+    public func expireSecrets(olderThan seconds: Double) -> [Int64] {
+        let old = secrets.filter { -($0.date ?? .distantPast).timeIntervalSinceNow > seconds }.map(\.id)
+        secrets.removeAll { old.contains($0.id) }
+        return old
+    }
+    private func masked(_ c: Clip) -> Clip { var c = c; c.text = ""; c.length = 0; return c }
+
     /// A small version of a picture.
     public func thumb(_ id: Int64) -> Data? { var d: Data?; store.run("SELECT thumb FROM clips WHERE id = ?", [id]) { d = Store.data($0, 0) }; return d }
     public var current: Clip? { clip(at: position) }
     public func recent(_ n: Int) -> [Clip] { list("SELECT \(Self.columns) FROM clips ORDER BY ord DESC LIMIT ?", [n]) }
 
     /// Pinned copies, then the newest, that contain every word of `query`. Formatting is left out.
-    public func search(_ query: String, limit: Int = 200) -> [Clip] {
+    public func search(_ query: String, limit: Int = 200, pinsFirst: Bool = true) -> [Clip] {
         let words = query.split(whereSeparator: \.isWhitespace).map {
             "%" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
         }
-        let test = words.map { _ in " AND text LIKE ? ESCAPE '\\'" }.joined()
-        let pins = list("SELECT \(Self.brief) FROM clips WHERE pin IS NOT NULL\(test) ORDER BY pin LIMIT ?", words + [limit])
+        let test = words.map { _ in " AND (text LIKE ? ESCAPE '\\' OR page LIKE ? ESCAPE '\\')" }.joined(), args = words.flatMap { [$0, $0] }
+        // Passwords go where their time puts them. Searching never looks inside them.
+        func mix(_ l: [Clip]) -> [Clip] {
+            guard query.allSatisfy(\.isWhitespace) || "password".contains(query.lowercased()) else { return l }
+            var l = l
+            for s in secrets.reversed() { l.insert(masked(s), at: l.firstIndex { !$0.secret && ($0.date ?? .distantPast) <= s.date! } ?? l.count) }
+            return l
+        }
+        guard pinsFirst else { return mix(list("SELECT \(Self.brief) FROM clips WHERE 1\(test) ORDER BY ord DESC LIMIT ?", args + [limit])) }
+        let pins = list("SELECT \(Self.brief) FROM clips WHERE pin IS NOT NULL\(test) ORDER BY pin LIMIT ?", args + [limit])
         guard pins.count < limit else { return pins }
-        return pins + list("SELECT \(Self.brief) FROM clips WHERE pin IS NULL\(test) ORDER BY ord DESC LIMIT ?", words + [limit - pins.count])
+        return pins + mix(list("SELECT \(Self.brief) FROM clips WHERE pin IS NULL\(test) ORDER BY ord DESC LIMIT ?", args + [limit - pins.count]))
     }
 
     // MARK: Recording
 
     /// Remembers what is on the pasteboard, unless it should be ignored.
     @discardableResult
-    public func record(_ pb: NSPasteboard, app: String? = nil) -> Bool {
+    /// `secret` treats the copy as a password even when it isn't marked as one.
+    public func record(_ pb: NSPasteboard, app: String? = nil, secret: Bool = false) -> Bool {
+        if options.passwords != .always, let i = pb.pasteboardItems?.first(where: { secret || !Set($0.types.map(\.rawValue)).isDisjoint(with: Self.sensitive) }) {
+            guard options.passwords == .once, let t = i.string(forType: .string), !t.isEmpty, t.count < 10_000 else { return false }
+            addSecret(t, app)
+            return true
+        }
         let items = (pb.pasteboardItems ?? []).filter { i in
             let types = Set(i.types.map(\.rawValue))
-            return types.isDisjoint(with: Self.transient) && !(options.ignoreSensitive && !types.isDisjoint(with: Self.sensitive))
+            return types.isDisjoint(with: Self.transient)
         }
         func keep(_ c: Clip) -> Bool { var c = c; c.app = app; return add(c) }
         if options.media {
@@ -200,11 +250,12 @@ public final class History {
         else { store.run("SELECT id FROM clips WHERE text = ? AND kind = ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue]) { same = Store.id($0) } }
         if let same {
             store.run("UPDATE clips SET html = ?, rtf = ?, at = ?, app = ? WHERE id = ?", [pack(c.html), pack(c.rtf), Date().timeIntervalSince1970, c.app, same])
-            raise(same)
+            raise(same); latest = same
             if options.newestFirst { position = 0 }
             return true
         }
         guard insert(c, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date()) else { return false }
+        latest = store.number("SELECT max(id) FROM clips").asID
         position = options.newestFirst ? 0 : position + 1
         trim(); clamp()
         return true
@@ -258,6 +309,7 @@ public final class History {
     private func index(of id: Int64) -> Int { store.number("SELECT count(*) FROM clips WHERE ord > (SELECT ord FROM clips WHERE id = ?)", [id]) }
 
     public func delete(_ id: Int64) {
+        if id < 0 { secrets.removeAll { $0.id == id }; return }
         guard clip(id: id) != nil else { return }
         let i = index(of: id)
         guard store.run("DELETE FROM clips WHERE id = ?", [id]) else { return }
@@ -265,7 +317,7 @@ public final class History {
         recount()
     }
 
-    public func clear(pinnedToo: Bool = false) { store.run("DELETE FROM clips" + (pinnedToo ? "" : " WHERE pin IS NULL")); store.exec("VACUUM"); recount() }
+    public func clear(pinnedToo: Bool = false) { secrets = []; store.run("DELETE FROM clips" + (pinnedToo ? "" : " WHERE pin IS NULL")); store.exec("VACUUM"); recount() }
 
     /// Call after a clip has been used.
     public func used(_ id: Int64) {
@@ -294,7 +346,7 @@ public final class History {
         recount()
     }
 
-    /// Version 1.1 kept its history in one property list beside this file.
+    /// Version 0.1.0 kept its history in one property list beside this file.
     private func upgrade() {
         struct Old: Decodable { let text: String; let html: Data?; let rtf: Data? }
         guard let old = file?.deletingLastPathComponent().appendingPathComponent("history.plist"), let d = try? Data(contentsOf: old),

@@ -62,6 +62,7 @@ public final class Watcher {
                 if let t = NSBitmapImageRep(data: d)?.tiffRepresentation(using: .lzw, factor: 0) { i.setData(t, forType: .tiff) }     // older apps want this
             } else {
                 i.setString(c.text, forType: .string)
+                if c.secret { i.setData(Data(), forType: ClipSession.concealed) }    // other clipboard apps leave these alone
                 if !plain, let h = c.html { i.setData(h, forType: .html) }
                 if !plain, let r = c.rtf { i.setData(r, forType: .rtf) }
             }
@@ -80,6 +81,9 @@ public final class Watcher {
         seen = pb.changeCount
     }
 
+    public var changeCount: Int { pb.changeCount }
+    /// Empties the clipboard unless something else has been copied since.
+    public func forget(ifUnchangedSince n: Int) { if pb.changeCount == n { forgetAll() } }
     public func forgetAll() { clip.discard(); pb.clearContents(); seen = pb.changeCount }
 
     public func restoreNow() { clip.restore(); seen = pb.changeCount; manual = true }

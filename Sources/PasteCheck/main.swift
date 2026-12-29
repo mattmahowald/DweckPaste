@@ -170,7 +170,7 @@ for (n, t) in [("password", "org.nspasteboard.ConcealedType"), ("transient", "or
 }
 put([.string: " \n "]); yes("blank not kept", !h.record(pb))
 put([.string: String(repeating: "x", count: 50_001)]); yes("large not kept", !h.record(pb))
-h.options.ignoreSensitive = false; h.options.allowBlank = true
+h.options.passwords = .always; h.options.allowBlank = true
 put([.string: "pw", .init("org.nspasteboard.ConcealedType"): ""]); yes("option keeps password", h.record(pb))
 put([.string: " "]); yes("option keeps blank", h.record(pb))
 h.delete(h.clips[0].id); h.delete(h.clips[0].id); check("delete", texts(), "c,b,a")
@@ -204,7 +204,7 @@ let dir = hf.deletingLastPathComponent(), f2 = dir.appendingPathComponent("up/hi
 try! FileManager.default.createDirectory(at: dir.appendingPathComponent("up"), withIntermediateDirectories: true)
 try! PropertyListSerialization.data(fromPropertyList: [["text": "new", "html": Data("<i>n</i>".utf8)], ["text": "mid"], ["text": "old"]] as [[String: Any]], format: .binary, options: 0).write(to: f2old)
 var up: History? = History(file: f2)
-check("1.1 history carried over", up!.clips.map(\.text).joined(separator: ","), "new,mid,old")
+check("0.1.0 history carried over", up!.clips.map(\.text).joined(separator: ","), "new,mid,old")
 yes("with formatting, old file gone", up!.clip(at: 0)!.html == Data("<i>n</i>".utf8) && !FileManager.default.fileExists(atPath: f2old.path))
 up = nil; check("still there next time", "\(History(file: f2).count)", "3")
 try! Data("not a database, just some text that is long enough to be read".utf8).write(to: f2)
@@ -259,16 +259,50 @@ do {
     m.clear(pinnedToo: true); check("clear everything", "\(m.count)", "0")
     m.add(Clip(text: String(repeating: "é", count: 5000))); yes("lists are shortened, items aren't", m.search("")[0].text.count == 1500 && m.search("")[0].length == 5000 && m.clip(at: 0)!.text.count == 5000)
 }
-// A 1.3 history opens in 1.4
+// Passwords
+do {
+    let f = dir.appendingPathComponent("pw.db"), p = History(file: f); p.options.passwords = .once
+    func names() -> String { p.search("").map(\.title).joined(separator: ",") }
+    p.add(Clip(text: "before")); put([.string: "hunter2-UNIQUE", .init("org.nspasteboard.ConcealedType"): "", .init("org.nspasteboard.TransientType"): ""])
+    yes("password kept for now", p.record(pb, app: "com.x")); let id = p.latest!
+    Thread.sleep(forTimeInterval: 0.01); p.add(Clip(text: "after"))
+    check("listed by time, by name only", names(), "after,Password,before")
+    yes("text not in lists", p.search("").allSatisfy { !$0.text.contains("hunter2") } && p.search("hunter2").isEmpty && p.search("passw").count == 1)
+    yes("but there when chosen", p.clip(id: id)?.text == "hunter2-UNIQUE" && p.isSecret(id) && p.count == 2)
+    yes("never on disk", !["", "-journal", "-wal"].contains { (try? Data(contentsOf: URL(fileURLWithPath: f.path + $0)))?.range(of: Data("hunter2".utf8)) != nil })
+    let wp = Watcher(pb, front: "word") { _ in .word }
+    wp.place(p.clip(id: id)!); yes("goes back marked as a password", pb.string(forType: .string) == "hunter2-UNIQUE" && pb.types!.contains(.init("org.nspasteboard.ConcealedType")))
+    let n = wp.changeCount; wp.forget(ifUnchangedSince: n - 1); yes("newer copy is left alone", pb.string(forType: .string) != nil)
+    wp.forget(ifUnchangedSince: n); p.delete(id); yes("gone after use", pb.string(forType: .string) == nil && names() == "after,before" && !p.isSecret(id))
+    put([.string: "plainpw"]); p.record(pb, secret: true); yes("password app without a mark", p.isSecret(p.latest))
+    yes("not old enough", p.expireSecrets(olderThan: 60).isEmpty); check("expires", "\(p.expireSecrets(olderThan: -1).count) \(names())", "1 after,before")
+    put([.string: "x1", .init("org.nspasteboard.ConcealedType"): ""]); p.record(pb); p.clear(); yes("clear drops passwords", p.search("").isEmpty)
+    p.options.passwords = .never; yes("never keep", !p.record(pb))
+}
+// Link pages
+do {
+    let b = URL(string: "https://site.com/a/")!
+    let r = Page.read("<head><title>Plain &amp; old</title><meta content='Big &quot;News&quot;\n today' property=\"og:title\"><META name=twitter:image content=/pic.png>", at: b)
+    check("page title and picture", "\(r.title) \(r.image?.absoluteString ?? "-")", "Big \"News\" today https://site.com/pic.png")
+    check("title alone", Page.read("<title>Plain &amp; old</title>", at: b).title, "Plain & old")
+    yes("private picture refused", Page.read("<meta property='og:image' content='https://192.168.1.1/x.png'>", at: b).image == nil && Page.read("<meta property='og:image' content='http://a.com/x.png'>", at: b).image == nil)
+    let good = ["https://maccy.app/", "https://github.com/p0deje/Maccy", "https://www.nytimes.com/2026/12/29/world/long-story-name-here.html", "https://youtube.com/watch?v=dQw4w9WgXcQ", "https://a.com/keyboards?page=2"]
+    let bad = ["http://a.com", "https://localhost/x", "https://10.0.0.1/", "https://nas.local/", "https://wiki.corp/", "https://a.com/reset-password/abc", "https://a.com/x?token=1", "https://a.com/x?access_token=1", "https://a.com/x?apikey=1",
+               "https://a.com/login", "https://a.com/i/Zx81Kq0aPw92mZQ7rT55b", "https://u:p@a.com/", "https://a.com:8443/", "https://a.com/x#id=A1b2C3d4E5f6G7h8I9j0K", "https://[::1]/"]
+    check("safe links", good.filter { !Page.isSafeToVisit(URL(string: $0)!) }.joined(separator: " "), ""); check("risky links", bad.filter { Page.isSafeToVisit(URL(string: $0)!) }.joined(separator: " "), "")
+    let l = History(file: nil); l.add(Clip(text: "https://a.com")); l.setPage(l.latest!, "Lovely Title", nil)
+    yes("found by page title", l.search("lovely").count == 1 && l.search("lovely")[0].page == "Lovely Title" && l.search("a.com lovely").count == 1)
+}
+// A 0.1.2 history opens in later versions
 do {
     let f = dir.appendingPathComponent("v13.db"); var db: OpaquePointer?
     sqlite3_open(f.path, &db)
     sqlite3_exec(db, "CREATE TABLE clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB); CREATE UNIQUE INDEX clips_ord ON clips(ord); INSERT INTO clips(ord, at, text) VALUES (1, 5, 'old'), (2, 6, 'newer')", nil, nil, nil)
     sqlite3_close(db)
     let o = History(file: f); o.add(Clip(text: "z"))
-    yes("1.3 history carried over", o.search("").map(\.text) == ["z", "newer", "old"] && o.clip(at: 2)!.kind == .text && o.clip(at: 2)!.date == Date(timeIntervalSince1970: 5))
+    yes("0.1.2 history carried over", o.search("").map(\.text) == ["z", "newer", "old"] && o.clip(at: 2)!.kind == .text && o.clip(at: 2)!.date == Date(timeIntervalSince1970: 5))
     sqlite3_open(f.path, &db)
-    yes("1.3 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, html, rtf) VALUES (9, 1, 'q', NULL, NULL)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
+    yes("0.1.2 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, html, rtf) VALUES (9, 1, 'q', NULL, NULL)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
 }
 
 // Speed with 100,000 copies

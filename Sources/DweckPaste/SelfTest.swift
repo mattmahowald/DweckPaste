@@ -8,7 +8,9 @@ import SwiftUI
 enum SelfTest {
     static func run(_ app: AppDelegate, _ dir: String) {
         func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
-        func check(_ n: String, _ ok: Bool) { print(ok ? "ok   \(n)" : "FAIL \(n)"); fflush(stdout) }
+        func check(_ n: String, _ ok: Bool) {
+            print(ok ? "ok   \(n)" : "FAIL \(n)  [clipboard \(app.pb.string(forType: .string)?.prefix(30) ?? "empty"), list \(app.simple.isVisible) \(app.simple.holding), cards \(app.bar.isVisible) \(app.bar.holding), key window \(NSApp.keyWindow?.title ?? "none")]"); fflush(stdout)
+        }
         func shot(_ v: NSView, _ n: String, dark: Bool = false) {
             v.layoutSubtreeIfNeeded()
             let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
@@ -26,9 +28,10 @@ enum SelfTest {
         // A timer, not the main queue: work the app queues there has to run while this waits.
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { _ in
             let b = app.bar, m = b.model, h = app.history, pb = app.pb, d = UserDefaults.standard
-            func hot() {        // the same event macOS sends for the registered shortcut
-                var e: EventRef?
+            func hot(_ k: String = Key.shortcut) {        // the same event macOS sends for the registered shortcut
+                var e: EventRef?, id = EventHotKeyID(signature: 0, id: app.hotKeys[k]?.id ?? 0)
                 CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &e)
+                SetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), MemoryLayout<EventHotKeyID>.size, &id)
                 SendEventToEventTarget(e, GetApplicationEventTarget())
             }
             func key(_ c: Int, _ ch: String = "", _ f: NSEvent.ModifierFlags = []) {
@@ -38,6 +41,11 @@ enum SelfTest {
             }
             func copy(_ s: String) { pb.clearContents(); pb.setString(s, forType: .string); wait(0.6) }
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            // Someone using the Mac meanwhile closes the panels, which is right but upsets the checks.
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { n in
+                print("note: \((n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier ?? "?") came to the front, so checks near here don't count"); fflush(stdout)
+            }
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in print("note: a real click, so checks near here don't count"); fflush(stdout) }
             d.set(false, forKey: Key.panelPastes); h.clear(pinnedToo: true)
 
             func add(_ c: Clip, _ from: String, _ ago: Double) { var c = c; c.app = from; h.add(c) }
@@ -53,7 +61,7 @@ enum SelfTest {
             add(Clip(text: "sample one"), "com.microsoft.Word", 0); add(Clip(text: "sample two"), "com.tinyspeck.slackmacgap", 0)
             let start = h.count
 
-            check("shortcut registered", app.hotKey != nil)
+            check("both shortcuts registered", app.hotKeys.count == 2)
             hot(); check("shortcut opens the bar", b.isVisible && b.holding && m.selected == 0)
             hot(); check("pressing again while held moves along", m.selected == 1)
             let second = m.clip!.text; wait(0.3)
@@ -92,15 +100,75 @@ enum SelfTest {
             check("menu", app.menu(options: false).items.first?.title == "while open" && app.menu(options: true).items.first?.submenu?.items.count == 4)
             let items = app.menu(options: false).items, all = items.firstIndex { $0.title == "Show All…" }!
             check("a line between the copies and the actions", items[all - 1].isSeparatorItem && all - 1 == min(h.count, d.integer(forKey: Key.display)))
-            let mine = Shortcut.saved
-            Shortcut.save(Shortcut(code: kVK_ANSI_V, flags: .command, key: "V")); wait(0.8)
-            check("⌘V left alone without permission", Keyboard.canPaste || app.hotKey == nil); check("⌘V chooses on release", Prefs.release == .always)
-            Shortcut.save(mine); wait(0.8); check("other shortcut back", app.hotKey != nil)
+            let mine = Shortcut.saved(Key.simple)
+            Shortcut.save(.paste, Key.simple); wait(0.8)
+            check("⌘V left alone without permission", app.hotKeys[Key.simple] == nil && app.hotKeys[Key.shortcut] != nil)
+            Shortcut.save(mine, Key.simple); wait(0.8); check("other shortcut back", app.hotKeys.count == 2)
+            let cards = Shortcut.saved(Key.shortcut); Shortcut.save(cards, Key.simple); check("one set of keys, one job", Shortcut.saved(Key.shortcut) == nil)
+            Shortcut.save(mine, Key.simple); Shortcut.save(cards, Key.shortcut); wait(0.8); check("both back again", app.hotKeys.count == 2)
 
-            for t in ["fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.recent(99).first(where: { $0.text == t }) { h.delete(c.id) } }
+            // The simple list. Nothing holds the keys down here, so the list closes by itself as if they were let go.
+            let l = app.simple
+            var usual = 0; let real = l.usual; l.usual = { _ in usual += 1 }
+            hot(Key.simple); check("no list on a quick press", l.holding && !l.isVisible); wait(0.1); check("quick press pastes as usual", usual == 1 && !l.isVisible)
+            copy("list a"); copy("list b"); hot(Key.simple); check("starts at the current copy", l.model.clip?.text == "list b")
+            let before = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            hot(Key.simple); check("second press shows the list, one back", l.isVisible && l.model.clip?.text == "list a"); check("app stays in front", NSWorkspace.shared.frontmostApplication?.processIdentifier == before && before != getpid())
+            wait(0.1); check("letting go picks it", !l.isVisible && usual == 1 && pb.string(forType: .string) == "list a")
+            hot(Key.simple); check("next time starts there", l.model.clip?.text == "list a"); wait(0.1)
+            hot(Key.simple); hot(Key.simple); hot(Key.simple); hot(Key.shortcut); check("adding shift goes back up", l.holding && !b.isVisible && l.model.selected == 2); wait(0.1)
+            // With the keys really held, and Esc pressed where only the keyboard itself shows it.
+            let before2 = usual; pb.clearContents(); pb.setString("untouched", forType: .string); wait(0.6)
+            Held.modifiers = { [.command, .control, .option] }
+            hot(Key.simple); wait(0.35); check("holding shows the list", l.isVisible && l.holding)
+            hot(Key.simple); Held.escape = { true }; wait(0.1)
+            check("escape closes the list and pastes nothing", !l.isVisible && !l.holding && usual == before2 && pb.string(forType: .string) == "untouched")
+            Held.escape = { false }; hot(Key.simple); Held.escape = { true }; wait(0.1); Held.escape = { false }; wait(0.3)
+            check("escape works before the list appears too", !l.isVisible && !l.holding && usual == before2)
+            hot(); hot(); check("cards held", b.isVisible && b.holding); Held.escape = { true }; wait(0.1); Held.escape = { false }
+            check("escape closes the cards while held", !b.isVisible && pb.string(forType: .string) == "untouched")
+            // Search in the simple list.
+            func lkey(_ c: Int, _ ch: String = "", _ f: NSEvent.ModifierFlags = []) {
+                let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: l.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: UInt16(c))!
+                l.sendEvent(e); wait(0.05)
+            }
+            copy("findable pear"); copy("other plum"); Held.modifiers = { [.command, .control, .option] }
+            hot(Key.simple); wait(0.3); let tall = l.frame.height
+            _ = l.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: l.windowNumber, context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: UInt16(kVK_ANSI_F))!); wait(0.2)
+            check("F opens a small search", l.model.searching && l.frame.height > tall && l.firstResponder is NSTextView)
+            Held.modifiers = { [] }; wait(0.15); check("letting go keeps the search open and pastes nothing", l.isVisible && !l.holding && usual == before2 && pb.string(forType: .string) == "other plum")
+            for c in "pear" { lkey(0, String(c)) }
+            check("typing filters", l.model.query == "pear" && l.model.clips.map(\.text) == ["findable pear"]); shot(l.contentView!, "search")
+            lkey(kVK_Return, "\r"); check("return picks the match", !l.isVisible && !l.model.searching && pb.string(forType: .string) == "findable pear")
+            hot(Key.simple); l.search(); wait(0.2); check("search opens before the list has appeared", l.isVisible && l.model.searching && l.model.query.isEmpty)
+            for c in "zzzz" { lkey(0, String(c)) }; lkey(kVK_Return, "\r"); check("no match, nothing picked", l.isVisible && l.model.clips.isEmpty)
+            pb.clearContents(); pb.setString("other plum", forType: .string); wait(0.6)
+            lkey(kVK_ANSI_A, "a", .command); hot(Key.simple); wait(0.05); check("the paste shortcut pastes into the search", l.isVisible && (l.model.query != "zzzz" || NSPasteboard.general.string(forType: .string) == nil))      // text fields paste from the real clipboard
+            lkey(kVK_Escape, "\u{1b}"); check("escape closes the search", !l.isVisible && !l.model.searching && pb.string(forType: .string) == "other plum")
+            hot(Key.simple); wait(0.1); check("and pasting works again after", usual == before2 + 1); l.usual = real
+
+            // Passwords
+            func secret(_ t: String) { let i = NSPasteboardItem(); i.setString(t, forType: .string); i.setData(Data(), forType: .init("org.nspasteboard.ConcealedType")); pb.clearContents(); pb.writeObjects([i]); wait(0.6) }
+            secret("pa55-one"); hot(); wait(0.3)
+            check("password is a card without its text", m.clips.contains { $0.secret && $0.title == "Password" && $0.text.isEmpty } && !m.clips.contains { $0.text.contains("pa55") }); b.hide()
+            check("not in the menu either", app.menu(options: true).items.allSatisfy { !($0.toolTip ?? "").contains("pa55") && !$0.title.contains("pa55") } && app.menu(options: false).items[0].title == "Password")
+            app.pasted(after: 0); check("one paste takes it out of the history", !h.search("").contains { $0.secret }); check("the app gets time to read it", pb.string(forType: .string) == "pa55-one")
+            wait(1.1); check("then it leaves the clipboard", pb.string(forType: .string) == nil)
+            secret("pa55-two"); copy("ordinary"); hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.secret }!; key(kVK_Return, "\r")
+            check("an older password can be chosen", pb.string(forType: .string) == "pa55-two"); app.pasted(after: 0); copy("newer"); wait(0.8); check("a newer copy survives the clean-up", pb.string(forType: .string) == "newer")
+            secret("pa55-three"); pb.clearContents(); wait(0.6); check("cleared by its manager, gone here", !h.search("").contains { $0.secret })
+            secret("pa55-four"); app.dropOldPasswords(olderThan: 0); check("unused passwords expire", !h.search("").contains { $0.secret } && pb.string(forType: .string) == nil)
+
+            for t in ["findable pear", "other plum", "untouched", "list a", "list b", "ordinary", "newer", "fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.recent(99).first(where: { $0.text == t }) { h.delete(c.id) } }
             h.pin(h.recent(99).first { $0.text.hasPrefix("The meeting") }!.id, true)
             let wide = NSSize(width: 1500, height: Bar.height)
-            m.open(); m.selected = 1
+            add(Clip(text: "https://github.com/p0deje/Maccy"), "com.apple.Safari", 0); let link = h.latest!
+            secret("pa55-shown")
+            m.open(); offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "warm")
+            for _ in 0..<16 where h.clip(id: link)?.page == nil { wait(0.5) }
+            check("link preview found", h.clip(id: link)?.page?.contains("Maccy") == true && h.thumb(link) != nil)
+            m.open(); m.selected = 1; l.model.open(at: nil); l.model.selected = 2
+            offscreen(AnyView(SimpleView(model: l.model) { _ in }), NSSize(width: 420, height: 8 * SimpleView.row + 16), "simple")
             offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar"); offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar-dark", dark: true)
             m.query = "zzz"; offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar-none"); m.query = ""
             offscreen(AnyView(PreviewView(clip: h.clip(id: m.clips[1].id)!, image: nil)), NSSize(width: 680, height: 460), "preview")

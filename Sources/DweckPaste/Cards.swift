@@ -39,6 +39,7 @@ struct Source {
 
 extension Clip {
     var kindName: String {
+        if secret { return "Password" }
         switch kind {
         case .image: return "Picture"
         case .files: return files.count == 1 ? (files[0].hasDirectoryPath ? "Folder" : "File") : "\(files.count) files"
@@ -46,6 +47,7 @@ extension Clip {
         }
     }
     var symbol: String {
+        if secret { return "key.fill" }
         switch kind {
         case .image: return "photo"
         case .files: return "doc"
@@ -53,6 +55,7 @@ extension Clip {
         }
     }
     var detail: String {
+        if secret { return "" }
         switch kind {
         case .image: return text.replacingOccurrences(of: "Picture ", with: "")
         case .files: return files.first?.deletingLastPathComponent().lastPathComponent ?? ""
@@ -120,15 +123,20 @@ struct BarView: View {
                                 if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
                                 Button("Copy") { act(c, .use(.copy)) }
                                 Divider()
-                                Button("Preview") { act(c, .preview) }
-                                Button(c.pinned ? "Unpin" : "Pin") { act(c, .pin) }
+                                if !c.secret {
+                                    Button("Preview") { act(c, .preview) }
+                                    Button(c.pinned ? "Unpin" : "Pin") { act(c, .pin) }
+                                }
                                 Divider()
                                 Button("Delete") { act(c, .delete) }
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(i == model.selected ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { act(c, .use(.normal)) }
-                            .onAppear { if i == model.clips.count - 1 { act(c, .more) } }
+                            .onAppear {
+                                if i == model.clips.count - 1 { act(c, .more) }
+                                LinkPreviews.shared.load(c, into: model.history) { [weak model] in model?.arrived() }
+                            }
                     }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 4)
@@ -179,7 +187,13 @@ struct CardView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if clip.kind == .image {
+        if clip.secret {
+            VStack(spacing: 8) {
+                Image(systemName: "key.fill").font(.system(size: 30)).foregroundStyle(.secondary)
+                Text("Disappears after one paste").font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
+            .padding(12)
+        } else if clip.kind == .image {
             if let i = history.thumb(clip.id).flatMap(NSImage.init(data:)) { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).padding(8) }
         } else if clip.kind == .files {
             VStack(spacing: 8) {
@@ -192,6 +206,17 @@ struct CardView: View {
                 .padding(.horizontal, 10).padding(.vertical, 5).background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(red: c[0], green: c[1], blue: c[2], opacity: c[3]))
+        } else if let u = clip.link, let title = clip.page, !title.isEmpty {
+            let picture = history.thumb(clip.id).flatMap(NSImage.init(data:))
+            VStack(alignment: .leading, spacing: 0) {
+                if let picture { Color.clear.frame(height: 78).overlay { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill) }.clipped().accessibilityHidden(true) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(picture == nil ? 4 : 2)
+                    Text((u.host ?? "").replacingOccurrences(of: "www.", with: "")).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .padding(.horizontal, 12).padding(.top, 9)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if let u = clip.link {
             VStack(alignment: .leading, spacing: 5) {
                 Image(systemName: "link").font(.system(size: 18, weight: .medium)).foregroundStyle(.tint)
@@ -215,7 +240,12 @@ struct PreviewView: View {
                 Spacer()
                 Text([Source.of(clip.app).name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
             }
-            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if clip.secret { Text("Hidden. It disappears after one paste.").foregroundStyle(.secondary) }
+            else if clip.link != nil {
+                if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                if let t = clip.page, !t.isEmpty { Text(t).font(.title3.bold()).lineLimit(2) }
+                Text(clip.text).foregroundStyle(.secondary).lineLimit(3)
+            } else if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
             else {
                 ScrollView {
                     Text(clip.text.prefix(20_000)).font(.system(size: 13)).lineSpacing(2).textSelection(.disabled).frame(maxWidth: .infinity, alignment: .leading)

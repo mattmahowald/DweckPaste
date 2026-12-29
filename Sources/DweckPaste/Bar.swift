@@ -7,19 +7,26 @@ final class BarModel: ObservableObject {
     static let page = 100
     let history: History
     private var limit = page
+    private let pinsFirst: Bool
     @Published var query = "" { didSet { if query != oldValue { limit = Self.page; reload(); selected = 0 } } }
     @Published private(set) var clips: [Clip] = []
     @Published var selected = 0
     @Published var previewing = false
-    init(_ h: History) { history = h }
+    @Published var searching = false        // the simple list's search field is showing
+    init(_ h: History, pinsFirst: Bool = true) { history = h; self.pinsFirst = pinsFirst }
 
     var clip: Clip? { clips.indices.contains(selected) ? clips[selected] : nil }
-    func reload() { clips = history.search(query, limit: limit) }
+    func reload() { clips = history.search(query, limit: limit, pinsFirst: pinsFirst) }
 
     func open() {
         query = ""; limit = Self.page; previewing = false; reload()
         // Start at the newest copy, or at the one used last.
         selected = history.options.newestFirst ? clips.firstIndex { !$0.pinned } ?? 0 : clips.firstIndex { $0.id == history.current?.id } ?? 0
+    }
+    /// Starts at one item, or at the top when it isn't near.
+    func open(at id: Int64?) {
+        query = ""; limit = Self.page; reload()
+        selected = clips.firstIndex { $0.id == id } ?? 0
     }
     func more() { if clips.count == limit { limit += Self.page; reload() } }
     func move(_ n: Int) {
@@ -64,6 +71,7 @@ final class Bar: NSPanel {
     private var timer: Timer?
     private(set) var holding = false        // the shortcut's keys are still down
     private var moved = false
+    private var escape: HotKey?
     static let height: CGFloat = 304
 
     init(history: History) {
@@ -101,8 +109,10 @@ final class Bar: NSPanel {
         shortcut = s
         open()
         holding = true; moved = false
+        escape = Held.claim(kVK_Escape, s) { [weak self] in self?.hide() }
         timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
-            if NSEvent.modifierFlags.intersection(s.flags.subtracting(.shift)).isEmpty { self?.released() }
+            if Held.escape() { self?.hide() }
+            else if Held.modifiers().intersection(s.flags.subtracting(.shift)).isEmpty { self?.released() }
         }
         RunLoop.main.add(timer!, forMode: .common)
     }
@@ -126,22 +136,14 @@ final class Bar: NSPanel {
         announce()
     }
 
-    /// SwiftUI doesn't reliably give the field the cursor in a panel like this one.
-    private func focusSearch(_ tries: Int = 5) {
-        func field(_ v: NSView) -> NSTextField? { (v as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? v.subviews.lazy.compactMap(field).first }
-        contentView?.layoutSubtreeIfNeeded()
-        if let f = contentView.flatMap(field) { if !(firstResponder is NSTextView) { makeFirstResponder(f) } }
-        else if tries > 0 { DispatchQueue.main.async { [weak self] in self?.focusSearch(tries - 1) } }
-    }
-
     func hide() {
-        timer?.invalidate(); timer = nil; holding = false
+        timer?.invalidate(); timer = nil; escape = nil; holding = false
         preview.orderOut(nil); model.previewing = false
         if isVisible { orderOut(nil) }
     }
 
     private func released() {
-        timer?.invalidate(); timer = nil; holding = false
+        timer?.invalidate(); timer = nil; escape = nil; holding = false
         switch Prefs.release {
         case .moved: if moved { pick(.normal) }
         case .always: pick(.normal)
@@ -206,16 +208,7 @@ final class Bar: NSPanel {
             if letter == "p", mods == .option || mods == .command, let c = model.clip { model.pin(c); changed(); return true }
             if letter == "c", mods == .command, (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0 { pick(.copy); return true }
             if letter == ",", mods == .command { hide(); settings?(); return true }
-            // There is no menu bar to supply the usual editing keys.
-            if mods == .command, let t = firstResponder as? NSTextView {
-                switch letter {
-                case "a": t.selectAll(nil); return true
-                case "x": t.cut(nil); return true
-                case "c": t.copy(nil); return true
-                case "v": t.pasteAsPlainText(nil); return true
-                default: break
-                }
-            }
+            if mods == .command, editSearch(letter) { return true }
             return holding      // a letter with the shortcut held isn't typing
         }
         return true
@@ -237,6 +230,29 @@ final class Bar: NSPanel {
     override func performKeyEquivalent(with e: NSEvent) -> Bool { false }
 }
 
+extension NSPanel {
+    /// SwiftUI doesn't reliably give the field the cursor in panels like these.
+    func focusSearch(_ tries: Int = 5) {
+        func field(_ v: NSView) -> NSTextField? { (v as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? v.subviews.lazy.compactMap(field).first }
+        contentView?.layoutSubtreeIfNeeded()
+        if let f = contentView.flatMap(field) { if !(firstResponder is NSTextView) { makeFirstResponder(f) } }
+        else if tries > 0 { DispatchQueue.main.async { [weak self] in self?.focusSearch(tries - 1) } }
+    }
+    func pasteIntoSearch() { (firstResponder as? NSTextView)?.pasteAsPlainText(nil) }
+    /// There is no menu bar to supply the usual editing keys.
+    func editSearch(_ letter: String) -> Bool {
+        guard let t = firstResponder as? NSTextView else { return false }
+        switch letter {
+        case "a": t.selectAll(nil)
+        case "x": t.cut(nil)
+        case "c": t.copy(nil)
+        case "v": t.pasteAsPlainText(nil)
+        default: return false
+        }
+        return true
+    }
+}
+
 /// The whole of one item, above the bar.
 final class Preview: NSPanel {
     private let model: BarModel
@@ -254,12 +270,12 @@ final class Preview: NSPanel {
     func show(above bar: NSRect) {
         guard let id = model.clip?.id, let c = model.history.clip(id: id), let area = NSScreen.screens.first(where: { $0.frame.intersects(bar) })?.visibleFrame else { orderOut(nil); return }
         let w = min(680, area.width - 40), room = area.maxY - bar.maxY - 24
-        let img = c.image.flatMap(NSImage.init(data:))
+        let img = (c.image ?? (c.link != nil ? model.history.thumb(id) : nil)).flatMap(NSImage.init(data:))
         // As tall as the text needs, within reason.
         let text = NSAttributedString(string: String(c.text.prefix(5_000)), attributes: [.font: NSFont.systemFont(ofSize: 13)])
             .boundingRect(with: NSSize(width: w - 40, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         var h = min(room, max(120, min(460, text * 1.18 + 76)))
-        if let r = img?.representations.first, r.pixelsWide > 0 { h = min(room, max(160, min(560, (w - 32) * CGFloat(r.pixelsHigh) / CGFloat(r.pixelsWide) + 72))) }
+        if let r = img?.representations.first, r.pixelsWide > 0 { h = min(room, max(160, min(560, (w - 32) * CGFloat(r.pixelsHigh) / CGFloat(r.pixelsWide) + (c.kind == .image ? 72 : 130)))) }
         setFrame(NSRect(x: bar.midX - w / 2, y: bar.maxY + 12, width: w, height: h), display: true)
         Bar.fill(contentView!, with: NSHostingView(rootView: PreviewView(clip: c, image: img)))
         orderFront(nil)

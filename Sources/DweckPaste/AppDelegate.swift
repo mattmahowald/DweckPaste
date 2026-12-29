@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let rules = Rules()
     lazy var history = History(file: Prefs.historyFile, options: Prefs.history)
     lazy var bar = Bar(history: history)
+    lazy var simple = SimpleList(history: history)
     #if DEBUG
     let pb = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
     #else
@@ -18,8 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
     private var welcomeWindow: NSWindow?
     private var front = NSWorkspace.shared.frontmostApplication   // last active app other than this one
-    private(set) var hotKey: HotKey?
-    private var active: Shortcut?
+    private(set) var hotKeys: [String: HotKey] = [:]
+    private var active: [String: Shortcut] = [:]
+    private var current: Int64?                                   // the item on the clipboard, when it is in the history
     private var swapped = false                                   // this menu was opened with the swap click
     private var asked = false
     private var pasting = false
@@ -39,12 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watcher.onCopy = { [weak self] in
             guard let self else { return }
             let app = self.watcher.front
+            // A password manager emptying the clipboard means the password should go too.
+            if let c = self.current, self.history.isSecret(c), self.pb.string(forType: .string)?.isEmpty ?? true { self.history.delete(c) }
+            let secret = Prefs.passwordApps.contains(app ?? "")
             self.recorded = !Prefs.d.bool(forKey: Key.historyPaused) && !self.skipNext && !(Prefs.d.stringArray(forKey: Key.ignored) ?? []).contains(app ?? "")
-                && self.history.record(self.pb, app: app)
+                && self.history.record(self.pb, app: app, secret: secret)
+            self.current = self.recorded ? self.history.latest : nil
             if self.skipNext { self.skipNext = false; self.updateIcon() }
             if self.bar.isVisible { self.bar.model.arrived() }
         }
         bar.choose = { [weak self] id, u in self?.use(id, paste: u != .copy && Prefs.d.bool(forKey: Key.panelPastes), plain: u == .plain) }
+        simple.choose = { [weak self] id in self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) }
+        simple.usual = { [weak self] after in self?.pressPaste(after: after) }
         bar.settings = { [weak self] in self?.openSettings() }
         recorded = pb.types?.contains(.string) ?? false
         watcher.paused = Prefs.d.bool(forKey: Key.paused)
@@ -75,10 +83,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var jumpcutRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Self.jumpcut).isEmpty }
     /// Both apps would answer the same keys, so Jumpcut keeps its default shortcut while it is running.
-    private var blockedByJumpcut: Bool { Shortcut.saved == .standard && jumpcutRunning }
+    private var blockedByJumpcut: Bool { Key.shortcuts.contains { Shortcut.saved($0) == .jumpcut } && jumpcutRunning }
 
     /// Taking over ⌘V without being able to press it would leave no way to paste.
-    private var blockedByPermission: Bool { Shortcut.saved?.isPlainPaste == true && !Keyboard.canPaste }
+    private var blockedByPermission: Bool { Key.shortcuts.contains { Shortcut.saved($0)?.isPlainPaste == true } && !Keyboard.canPaste }
+
+    private var wanted: [String: Shortcut] {
+        var w: [String: Shortcut] = [:]
+        for k in Key.shortcuts {
+            guard let s = Shortcut.saved(k), !(s.isPlainPaste && !Keyboard.canPaste), !(s == .jumpcut && jumpcutRunning) else { continue }
+            w[k] = s
+        }
+        return w
+    }
 
     @objc private func applyPrefs() {
         DispatchQueue.main.async { [self] in
@@ -86,32 +103,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let show = !Prefs.d.bool(forKey: Key.hideIcon)
             if item.isVisible != show { item.isVisible = show }     // setting it saves a default, which calls back here
             updateIcon()
-            let want = blockedByJumpcut || blockedByPermission ? nil : Shortcut.saved
-            if want != active && !pasting { register(want) }
+            if wanted != active && !pasting { register(wanted) }
         }
     }
 
-    private func register(_ s: Shortcut?) {
-        hotKey = nil; active = s
-        if let s { hotKey = HotKey(s) { [weak self] in self?.pressed(s) } }
+    private func register(_ w: [String: Shortcut]) {
+        hotKeys = [:]; active = w
+        for (k, s) in w { hotKeys[k] = HotKey(s) { [weak self] in k == Key.simple ? self?.pressedSimple(s) : self?.pressed(s) } }
     }
 
     private func pressed(_ s: Shortcut) {
+        // Adding Shift while the simple list is up goes back the other way.
+        if simple.holding, !simple.model.searching { simple.step(-1); return }
         watcher.noticeCopy()
-        // ⌘V still pastes what isn't in the history, such as passwords.
+        // ⌘V still pastes what isn't in the history.
         if s.isPlainPaste, !bar.isVisible, !recorded || history.count == 0 { pressPaste(after: 0); return }
         bar.pressed(s)
     }
 
+    private func pressedSimple(_ s: Shortcut) {
+        if bar.isVisible { bar.pasteIntoSearch(); return }
+        if simple.model.searching { simple.pasteIntoSearch(); return }
+        watcher.noticeCopy()
+        if !simple.holding, !recorded { pressPaste(after: 0); return }
+        simple.pressed(s, current: current ?? history.current?.id)
+    }
+
     /// The shortcut may itself be ⌘V, so it steps aside while the real one goes through.
     private func pressPaste(after delay: Double) {
-        pasting = true; register(nil)
+        guard Keyboard.canPaste else { NSSound.beep(); return }
+        pasting = true; register([:])
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Keyboard.paste() }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.25) { [self] in pasting = false; applyPrefs() }
+        pasted(after: delay)
+    }
+
+    /// A password lasts for one paste. The app gets a moment to read it before it leaves the clipboard.
+    func pasted(after delay: Double) {
+        guard let c = current, history.isSecret(c) else { return }
+        let n = watcher.changeCount
+        history.delete(c); current = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.8) { [self] in watcher.forget(ifUnchangedSince: n); updateIcon() }
+    }
+
+    private static let secretLife = 300.0
+    func dropOldPasswords(olderThan s: Double = secretLife) {
+        let gone = history.expireSecrets(olderThan: s)
+        if let c = current, gone.contains(c) { current = nil; watcher.forgetAll(); updateIcon() }
     }
 
     @objc private func recording(_ n: Notification) {
-        if n.object as? Bool == true { pasting = true; register(nil) } else { pasting = false; applyPrefs() }
+        if n.object as? Bool == true { pasting = true; register([:]) } else { pasting = false; applyPrefs() }
     }
 
     // MARK: Clipboard
@@ -120,7 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let was = watcher.converted
         watcher.noticeCopy()
         if was != watcher.converted { updateIcon() }
-        if Shortcut.saved?.isPlainPaste == true, !pasting, (active == nil) != (blockedByPermission || blockedByJumpcut) { applyPrefs() }    // permission changed
+        dropOldPasswords()
+        if !pasting, wanted != active { applyPrefs() }      // permission changed
     }
 
     @objc private func activated(_ n: Notification) {
@@ -135,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let c = history.clip(id: id) else { return }
         watcher.noticeCopy()
         watcher.place(c, plain: plain)
-        recorded = true
+        recorded = true; current = id
         history.go(toID: id)
         history.used(id)
         updateIcon()
@@ -183,10 +226,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let m = add(menu, c.title, #selector(chooseClip(_:)))
             m.representedObject = c.id
             m.toolTip = String(c.text.prefix(500))
-            if c.pinned || c.kind != .text { m.image = NSImage(systemSymbolName: c.pinned ? "pin" : c.symbol, accessibilityDescription: c.pinned ? "Pinned" : c.kindName) }
+            if c.pinned || c.secret || c.kind != .text { m.image = NSImage(systemSymbolName: c.pinned ? "pin" : c.symbol, accessibilityDescription: c.pinned ? "Pinned" : c.kindName) }
             if options {
                 let sub = NSMenu()
-                for (t, a) in [("Paste", #selector(pasteClip(_:))), ("Copy", #selector(copyClip(_:))), (c.pinned ? "Unpin" : "Pin", #selector(pinClip(_:))), ("Delete", #selector(deleteClip(_:)))] {
+                for (t, a) in [("Paste", #selector(pasteClip(_:))), ("Copy", #selector(copyClip(_:))), (c.pinned ? "Unpin" : "Pin", #selector(pinClip(_:))), ("Delete", #selector(deleteClip(_:)))] where !(c.secret && t == "Pin") {
                     add(sub, t, a).representedObject = c.id
                 }
                 m.submenu = sub
@@ -220,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(menu, "Pause Converting", #selector(togglePause)).state = watcher.paused ? .on : .off
         menu.addItem(.separator())
 
-        if blockedByJumpcut { menu.addItem(NSMenuItem(title: "Quit Jumpcut to use \(Shortcut.standard.label) here", action: nil, keyEquivalent: "")) }
+        if blockedByJumpcut { menu.addItem(NSMenuItem(title: "Quit Jumpcut to use \(Shortcut.jumpcut.label) here", action: nil, keyEquivalent: "")) }
         if !Keyboard.canPaste { add(menu, "Allow Pasting from History…", #selector(allowPasting)) }
         if blockedByPermission { menu.addItem(NSMenuItem(title: "⌘V pastes normally until you allow it", action: nil, keyEquivalent: "")) }
         if #available(macOS 15.4, *), [.ask, .alwaysDeny].contains(NSPasteboard.general.accessBehavior) {
@@ -269,8 +312,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             all = pins > 0 && box.state == .on
             if a.suppressionButton?.state == .on { Prefs.d.set(false, forKey: Key.askClear) }
         }
-        if let top = history.clip(at: 0), all || !top.pinned { if top.kind == .text { watcher.forget(top.text) } else if recorded { watcher.forgetAll() } }
-        history.clear(pinnedToo: all)
+        if history.isSecret(current) { watcher.forgetAll() }
+        else if let top = history.clip(at: 0), all || !top.pinned { if top.kind == .text { watcher.forget(top.text) } else if recorded { watcher.forgetAll() } }
+        history.clear(pinnedToo: all); current = nil
         updateIcon()
     }
 

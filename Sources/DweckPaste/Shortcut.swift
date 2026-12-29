@@ -7,18 +7,24 @@ struct Shortcut: Equatable {
     var flags: NSEvent.ModifierFlags
     var key: String
 
-    static let standard = Shortcut(code: kVK_ANSI_V, flags: [.control, .option], key: "V")
+    static let cards = Shortcut(code: kVK_ANSI_V, flags: [.command, .shift], key: "V")
+    static let paste = Shortcut(code: kVK_ANSI_V, flags: .command, key: "V")
+    static let jumpcut = Shortcut(code: kVK_ANSI_V, flags: [.control, .option], key: "V")
     var isPlainPaste: Bool { key == "V" && flags == .command }
     static let usable: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
     var stored: [String: Any] { ["code": code, "flags": Int(flags.rawValue), "key": key] }
     /// Nil when the user cleared the shortcut.
-    static var saved: Shortcut? {
-        guard let s = UserDefaults.standard.dictionary(forKey: Key.shortcut), let c = s["code"] as? Int, c >= 0,
+    static func saved(_ key: String) -> Shortcut? {
+        guard let s = UserDefaults.standard.dictionary(forKey: key), let c = s["code"] as? Int, c >= 0,
               let f = s["flags"] as? Int, let k = s["key"] as? String else { return nil }
         return Shortcut(code: c, flags: .init(rawValue: UInt(f)), key: k)
     }
-    static func save(_ s: Shortcut?) { UserDefaults.standard.set(s?.stored ?? ["code": -1], forKey: Key.shortcut) }
+    static func save(_ s: Shortcut?, _ key: String) {
+        // One set of keys can't do both jobs.
+        if let s { for k in Key.shortcuts where k != key && saved(k) == s { save(nil, k) } }
+        UserDefaults.standard.set(s?.stored ?? ["code": -1], forKey: key)
+    }
 
     var label: String {
         (flags.contains(.control) ? "⌃" : "") + (flags.contains(.option) ? "⌥" : "") + (flags.contains(.shift) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "") + key
@@ -34,20 +40,36 @@ struct Shortcut: Equatable {
 /// A system-wide shortcut. Needs no permission.
 final class HotKey {
     private var ref: EventHotKeyRef?
-    private static var action: (() -> Void)?
+    private static var actions: [UInt32: () -> Void] = [:]
     private static var installed = false
+    private static var next: UInt32 = 1
+    let id: UInt32
 
     init?(_ s: Shortcut, action: @escaping () -> Void) {
-        Self.action = action
+        id = Self.next; Self.next += 1
         if !Self.installed {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in HotKey.action?(); return noErr }, 1, &spec, nil, nil)
+            InstallEventHandler(GetApplicationEventTarget(), { _, e, _ in
+                var k = EventHotKeyID()
+                GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &k)
+                HotKey.actions[k.id]?(); return noErr
+            }, 1, &spec, nil, nil)
             Self.installed = true
         }
-        let id = EventHotKeyID(signature: 0x4457_504B, id: 1)
-        guard RegisterEventHotKey(UInt32(s.code), s.carbon, id, GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
+        guard RegisterEventHotKey(UInt32(s.code), s.carbon, EventHotKeyID(signature: 0x4457_504B, id: id), GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
+        Self.actions[id] = action
     }
-    deinit { if let ref { UnregisterEventHotKey(ref) } }
+    deinit { Self.actions[id] = nil; if let ref { UnregisterEventHotKey(ref) } }
+}
+
+/// What is physically held down. With ⌘ held, Esc is ⌘Esc, which macOS can take for itself before any window sees it.
+enum Held {
+    static var modifiers: () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
+    static var escape: () -> Bool = { CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(kVK_Escape)) }
+    /// Keeps a key from doing anything else while a shortcut is held.
+    static func claim(_ code: Int, _ s: Shortcut, _ action: @escaping () -> Void) -> HotKey? {
+        HotKey(Shortcut(code: code, flags: s.flags, key: ""), action: action)
+    }
 }
 
 enum Keyboard {
@@ -89,8 +111,10 @@ extension Notification.Name { static let recordingShortcut = Notification.Name("
 
 /// Click, then press the new shortcut.
 struct ShortcutField: View {
-    @State private var shown = Shortcut.saved
+    let key: String, name: String
+    @State private var shown: Shortcut?
     @State private var monitor: Any?
+    init(_ key: String, _ name: String) { self.key = key; self.name = name; _shown = State(initialValue: Shortcut.saved(key)) }
 
     var body: some View {
         let recording = monitor != nil
@@ -104,9 +128,9 @@ struct ShortcutField: View {
             }
             .buttonStyle(.plain)
             .help("Click, then press the keys you want")
-            .accessibilityLabel("History shortcut, \(shown?.label ?? "none")")
+            .accessibilityLabel("\(name), \(shown?.label ?? "none")")
             if recording || shown != nil {
-                Button { if recording { stop() } else { Shortcut.save(nil); shown = nil } } label: {
+                Button { if recording { stop() } else { Shortcut.save(nil, key); shown = nil } } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
@@ -118,7 +142,7 @@ struct ShortcutField: View {
         .frame(width: 150, height: 26)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(recording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: recording ? 2 : 1))
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in shown = Shortcut.saved }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in shown = Shortcut.saved(key) }
         .onDisappear { stop() }
     }
 
@@ -130,7 +154,7 @@ struct ShortcutField: View {
             guard !f.intersection([.command, .control, .option]).isEmpty,
                   let k = e.charactersIgnoringModifiers?.uppercased(), !k.isEmpty else { NSSound.beep(); return nil }
             let s = Shortcut(code: Int(e.keyCode), flags: f, key: k == " " ? "Space" : k)
-            Shortcut.save(s); shown = s; stop()
+            Shortcut.save(s, key); shown = s; stop()
             return nil
         }
     }

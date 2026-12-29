@@ -22,7 +22,7 @@ struct WelcomeView: View {
                 }
             }
             item("doc.on.clipboard", "Copy and paste as usual", "Bullets and formatting from Claude or the web turn into real lists in Word and other apps.")
-            item("clock", "Paste something you copied earlier", "Click the icon to see your recent copies\(Shortcut.saved.map { ", or press \($0.label)" } ?? "").")
+            item("clock", "Paste something you copied earlier", "Click the icon to see your recent copies\(Shortcut.saved(Key.shortcut).map { ", or press \($0.label)" } ?? "").")
             item("lock", "Your copies stay on this Mac", "They’re saved here so you can find them later. You can turn that off in Settings.")
             Divider()
             HStack {
