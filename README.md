@@ -32,6 +32,7 @@ DweckPaste appears as a clipboard icon at the top of your screen, and a welcome 
 
 - Build: `./build.sh` (needs Apple's Command Line Tools), which makes `DweckPaste.app`.
 - Make the installer: `./make-installer.sh` makes `DweckPaste.dmg` for Apple silicon and Intel. The version number is in `build.sh`.
+- Builds are signed with a certificate named "DweckPaste Signing" when the keychain has one. It keeps the Accessibility permission across updates. Keep its private key private, and out of this repository.
 - Check: `swift run PasteCheck`. For the bar and menu: `./build.sh test`, then `open --env DWECK_SELFTEST=<folder for screenshots> --stdout results.txt DweckPasteTest.app`. Don't run the binary inside the app directly: macOS 26 can then tie its menu bar icon to the app you ran it from, and hide it. It uses its own clipboard.
 - History is saved unencrypted in `~/Library/Application Support/DweckPaste/history.db`, readable only by you. Nothing is sent anywhere.
 - Copies marked as passwords are not kept or converted. Files, pictures and copies from Office apps are never converted.

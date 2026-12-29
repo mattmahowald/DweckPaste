@@ -41,5 +41,9 @@ cat > $app/Contents/Info.plist <<P
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
-codesign --force --sign - $app
+# A lasting certificate lets macOS see each update as the same app, so it keeps its Accessibility permission.
+# Without one the build still works, but the permission has to be given again every time.
+cert="DweckPaste Signing"
+security find-identity -p codesigning | grep -q "\"$cert\"" || { echo "No \"$cert\" certificate here, so this build is unsigned."; cert=-; }
+codesign --force --sign "$cert" $app
 echo "Built ${app:a}"
