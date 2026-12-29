@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private var timer: Timer?
     private var window: NSWindow?
+    private var welcomeWindow: NSWindow?
     private var front = NSWorkspace.shared.frontmostApplication   // last active app other than this one
     private(set) var hotKey: HotKey?
     private var active: Shortcut?
@@ -24,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Prefs.register()
+        if runningFromDisk { return }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.target = self
         item.button?.action = #selector(clicked)
@@ -52,12 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        if !Prefs.d.bool(forKey: Key.welcomed), ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil { welcome() }
         #if DEBUG
         if let dir = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] { SelfTest.run(self, dir) }
         #endif
     }
 
-    func applicationWillTerminate(_ n: Notification) { watcher.clip.restore() }
+    func applicationWillTerminate(_ n: Notification) { guard item != nil else { return }; watcher.clip.restore() }
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { openSettings(); return true }
 
     // MARK: Settings
@@ -274,15 +277,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openSettings() {
         panel.hide()
         if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(rules: rules, history: history)))
-            w.title = "DweckPaste"
+            let w = NSWindow(contentViewController: SettingsTabs(rules: rules, history: history))
             w.styleMask = [.titled, .closable]
+            w.toolbarStyle = .preference
             w.isReleasedWhenClosed = false
             w.center()
             window = w
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Opened straight from the DMG, it would vanish when the disk is ejected and lose its permissions.
+    private var runningFromDisk: Bool {
+        let p = Bundle.main.bundlePath
+        guard p.hasPrefix("/Volumes/DweckPaste") || p.contains("/AppTranslocation/") else { return false }
+        let a = NSAlert()
+        a.messageText = "Move DweckPaste to Applications first"
+        a.informativeText = "Drag DweckPaste onto the Applications folder, then open it from there."
+        a.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
+        a.runModal()
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+        return true
+    }
+
+    private func welcome() {
+        let w = NSWindow(contentViewController: NSHostingController(rootView: WelcomeView { [weak self] in self?.welcomeWindow?.close() }))
+        w.title = "Welcome"
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        w.center()
+        welcomeWindow = w
+        Prefs.d.set(true, forKey: Key.welcomed)
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
     }
 
     @objc private func about() { NSApp.activate(ignoringOtherApps: true); NSApp.orderFrontStandardAboutPanel(nil) }

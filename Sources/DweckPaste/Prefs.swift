@@ -2,7 +2,7 @@ import AppKit
 import PasteCore
 
 enum Key {
-    static let paused = "paused", shortcut = "shortcut", sticky = "sticky", wraps = "wraps", newestFirst = "newestFirst"
+    static let welcomed = "welcomed", paused = "paused", shortcut = "shortcut", sticky = "sticky", wraps = "wraps", newestFirst = "newestFirst"
     static let panelPastes = "panelPastes", menuPastes = "menuPastes", menuClicks = "menuClicks", moveUsed = "moveUsedToTop"
     static let keep = "keepItems", display = "display", ignoreLarge = "ignoreLarge", ignoreSensitive = "ignoreSensitive"
     static let allowBlank = "allowBlank", save = "saveHistory", askClear = "askBeforeClearing"

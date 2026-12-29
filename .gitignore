@@ -1,3 +1,4 @@
 .build/
 DweckPaste.app/
 DweckPasteTest.app/
+*.dmg

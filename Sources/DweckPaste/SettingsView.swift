@@ -2,16 +2,25 @@ import PasteCore
 import ServiceManagement
 import SwiftUI
 
-struct SettingsView: View {
-    let rules: Rules
-    let history: History
-    var body: some View {
-        TabView {
-            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }
-            HistoryTab(history: history).tabItem { Label("History", systemImage: "clock") }
-            RulesView(rules: rules).tabItem { Label("App Rules", systemImage: "list.bullet") }
-        }
-        .frame(width: 540, height: 640)
+/// Standard Mac settings: tabs with icons in the toolbar, and a window that fits each one.
+final class SettingsTabs: NSTabViewController {
+    init(rules: Rules, history: History) {
+        super.init(nibName: nil, bundle: nil)
+        tabStyle = .toolbar
+        add("General", "gearshape", 650, GeneralTab())
+        add("History", "clock", 580, HistoryTab(history: history))
+        add("App Rules", "list.bullet", 520, RulesView(rules: rules))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func add<V: View>(_ title: String, _ icon: String, _ height: CGFloat, _ view: V) {
+        let c = NSHostingController(rootView: view.frame(width: 540, height: height))
+        c.title = title
+        c.preferredContentSize = NSSize(width: 540, height: height)
+        let t = NSTabViewItem(viewController: c)
+        t.label = title
+        t.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+        addTabViewItem(t)
     }
 }
 
@@ -49,7 +58,9 @@ struct GeneralTab: View {
             }
             Section("Menu bar") {
                 Toggle("Paste the item I choose from the menu", isOn: $menuPastes)
-                Picker("Other clicks", selection: $clicks) { ForEach(MenuClicks.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }
+                Picker(selection: $clicks) { ForEach(MenuClicks.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } } label: {
+                    Text("Other clicks")
+                }
                 Picker("Icon", selection: $icon) {
                     Label("Clipboard", systemImage: "list.bullet.clipboard").tag("list.bullet.clipboard")
                     Label("Scissors", systemImage: "scissors").tag("scissors")
@@ -64,7 +75,12 @@ struct GeneralTab: View {
                     do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() } catch { problem = error.localizedDescription }
                     login = SMAppService.mainApp.status == .enabled
                 }))
-                Button("Reset Settings…") { asking = true }
+                LabeledContent {
+                    Button("Reset…") { asking = true }
+                } label: {
+                    Text("Reset settings")
+                    Text("Your history and app rules are kept.")
+                }
             }
         }
         .formStyle(.grouped)

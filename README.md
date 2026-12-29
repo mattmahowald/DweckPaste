@@ -4,8 +4,28 @@ A Mac menu bar app. When you switch to an app, it rewrites what you copied into 
 
 It also keeps a clipboard history, with the same features as Jumpcut. Press ⌃⌥V, keep the modifier keys held, tap V to go back through older copies, and let go to paste. Press F while the panel is open, or choose Search History… in the menu, to search. Nothing is dropped from the history unless you set a limit.
 
+## Install
+
+You need macOS 14 or later, on any Mac.
+
+1. **[Download DweckPaste](https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg)** and open the downloaded file.
+2. Drag DweckPaste onto Applications, then open it from your Applications folder.
+3. macOS will warn that it can't check the app, because DweckPaste isn't registered with Apple. Click **Done**, not Move to Trash.
+4. Open **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to DweckPaste. Confirm with your password or Touch ID.
+
+DweckPaste appears as a clipboard icon at the top of your screen, and a welcome window shows you how it works.
+
+**Letting it paste for you:** choosing an old copy can paste it straight away if you turn on DweckPaste in **System Settings > Privacy & Security > Accessibility**. Without that, press ⌘V yourself.
+
+**Updating:** quit DweckPaste, then repeat the steps above and choose Replace. Your history and settings are kept. If pasting from history stops working, remove DweckPaste from the Accessibility list and add it again.
+
+**Removing it:** quit DweckPaste and drag it to the Trash. To delete your history too, delete the folder `~/Library/Application Support/DweckPaste`.
+
+## For developers
+
 - Build: `./build.sh` (needs Apple's Command Line Tools), which makes `DweckPaste.app`.
-- Check: `swift run PasteCheck`. For the panel and menu: `./build.sh test`, then run the binary inside `DweckPasteTest.app` with `DWECK_SELFTEST=<folder for screenshots>`. It uses the real clipboard.
+- Make the installer: `./make-installer.sh` makes `DweckPaste.dmg` for Apple silicon and Intel. The version number is in `build.sh`.
+- Check: `swift run PasteCheck`. For the panel and menu: `./build.sh test`, then `open --env DWECK_SELFTEST=<folder for screenshots> --stdout results.txt DweckPasteTest.app`. Don't run the binary inside the app directly: macOS 26 can then tie its menu bar icon to the app you ran it from, and hide it. It uses the real clipboard.
 - History is saved unencrypted in `~/Library/Application Support/DweckPaste/history.db`, readable only by you. Nothing is sent anywhere.
 - Copies marked as passwords are not kept or converted. Files, pictures and copies from Office apps are never converted.
 - Pasting for you needs the Accessibility permission. The app is signed ad hoc, so macOS asks again after each new build.

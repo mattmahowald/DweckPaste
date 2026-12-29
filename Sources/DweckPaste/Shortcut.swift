@@ -93,13 +93,31 @@ struct ShortcutField: View {
     @State private var monitor: Any?
 
     var body: some View {
-        HStack {
-            Button { monitor == nil ? start() : stop() } label: {
-                Text(monitor != nil ? "Press a shortcut…" : shown?.label ?? "None").frame(minWidth: 120)
+        let recording = monitor != nil
+        HStack(spacing: 6) {
+            Button { recording ? stop() : start() } label: {
+                Text(recording ? "Press keys…" : shown?.label ?? "Click to set")
+                    .font(.system(.body, design: .rounded).weight(shown == nil || recording ? .regular : .medium))
+                    .foregroundStyle(shown == nil || recording ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help("Click, then press the keys you want")
             .accessibilityLabel("History shortcut, \(shown?.label ?? "none")")
-            if shown != nil && monitor == nil { Button("Clear") { Shortcut.save(nil); shown = nil } }
+            if recording || shown != nil {
+                Button { if recording { stop() } else { Shortcut.save(nil); shown = nil } } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help(recording ? "Cancel" : "Remove shortcut")
+                .accessibilityLabel(recording ? "Cancel" : "Remove shortcut")
+            }
         }
+        .padding(.horizontal, 8)
+        .frame(width: 150, height: 26)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(recording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: recording ? 2 : 1))
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in shown = Shortcut.saved }
         .onDisappear { stop() }
     }

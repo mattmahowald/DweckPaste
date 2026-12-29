@@ -73,13 +73,17 @@ enum SelfTest {
             let pickText = m.results[1].text; skey(kVK_Return); wait(0.1)
             check("search return copies", !sp.isVisible && pb.string(forType: .string) == pickText)
 
-            for (n, v) in [("general", AnyView(GeneralTab())), ("history", AnyView(HistoryTab(history: h))), ("rules", AnyView(RulesView(rules: app.rules)))] {
+            for (n, v) in [("general", AnyView(GeneralTab())), ("history", AnyView(HistoryTab(history: h))), ("rules", AnyView(RulesView(rules: app.rules))), ("welcome", AnyView(WelcomeView {}))] {
                 let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: n == "general" ? 640 : 560), styleMask: [.titled], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false
                 w.contentView = NSHostingView(rootView: v.background(Color(nsColor: .windowBackgroundColor)))
                 w.setFrameOrigin(NSPoint(x: -5000, y: -5000)); w.orderBack(nil); wait(0.4)
                 shot(w.contentView!, n); w.orderOut(nil)
             }
+            let tabs = SettingsTabs(rules: app.rules, history: h), sw = NSWindow(contentViewController: tabs)
+            sw.styleMask = [.titled, .closable]; sw.toolbarStyle = .preference; sw.isReleasedWhenClosed = false
+            sw.setFrameOrigin(NSPoint(x: -5000, y: -5000)); sw.orderBack(nil)
+            for i in 0..<3 { tabs.selectedTabViewItemIndex = i; wait(0.7); shot(sw.contentView!.superview!, "settings\(i)") }
             NSApp.terminate(nil)
         }
     }
