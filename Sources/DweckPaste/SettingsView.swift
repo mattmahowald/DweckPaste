@@ -101,6 +101,7 @@ struct HistoryTab: View {
     @AppStorage(Key.save) private var save = true
     @AppStorage(Key.passwords) private var passwords = HistoryOptions.Passwords.once.rawValue
     @AppStorage(Key.previews) private var previews = true
+    @AppStorage(Key.pictureText) private var pictureText = true
     @AppStorage(Key.ignoreLarge) private var ignoreLarge = true
     @AppStorage(Key.allowBlank) private var allowBlank = false
     @AppStorage(Key.askClear) private var askClear = true
@@ -136,6 +137,10 @@ struct HistoryTab: View {
                 Toggle(isOn: $previews) {
                     Text("Show link previews")
                     Text("Visits a copied link’s website to get its title and picture. Private links are skipped.")
+                }
+                Toggle(isOn: $pictureText) {
+                    Text("Find pictures by the words in them")
+                    Text("Reads the text in copied pictures so search can find it. This happens on your Mac and nothing is sent anywhere.")
                 }
                 Toggle(isOn: $ignoreLarge) {
                     Text("Ignore very large copies")

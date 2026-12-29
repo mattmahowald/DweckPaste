@@ -52,12 +52,12 @@ A quick ⌘V pastes the way it always has. Keep ⌘ held and your recent copies 
 
 ## Everything you copied, at a glance
 
-Press **⇧⌘V** to see your history as cards: text, links with their title and picture, colors, pictures and files. Start typing to search it all.
+Press **⇧⌘V** to see your history as cards: text, links with their title and picture, colors, pictures and files. Start typing to search it all. Pictures are found by the words in them, so a screenshot turns up when you type something it says.
 
 | In the cards | |
 |---|---|
 | **Return** | Paste |
-| **⇧Return** | Paste as plain text |
+| **⇧Return** | Paste as plain text. On a picture, paste the words in it |
 | **⌥Return** | Copy without pasting |
 | **⌘1** to **⌘9** | Paste by number |
 | **Space** | Preview |
@@ -76,6 +76,7 @@ DweckPaste can only recognize passwords that come from a password app or are mar
 
 - There is no account, no tracking and no cloud. Your history stays on your Mac.
 - Link previews are the only thing that uses the internet. Showing a link's card visits that site once. Links that look private are skipped, and you can turn previews off.
+- The words in your pictures are read on your Mac, by macOS itself. Nothing is sent anywhere, and you can turn this off.
 - You can ignore any app, or pause the history by Option-clicking the menu bar icon.
 - The history file isn't encrypted. Other accounts on your Mac can't open it, but apps running under yours could.
 
