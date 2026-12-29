@@ -3,8 +3,15 @@
 # "./build.sh universal <folder>" makes one for Apple silicon and Intel in that folder.
 set -e
 cd "${0:a:h}"
+source ./signing.sh
 name=DweckPaste; id=local.dweckpaste; mode=release
 if [[ $1 == test ]]; then name=DweckPasteTest; id=local.dweckpaste.test; mode=debug; fi
+# The version is the newest release tag. DWECK_VERSION says otherwise, for a version that isn't tagged yet.
+version=${DWECK_VERSION:-$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo 0.0.0)}
+version=${version#v}
+[[ $version =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || { echo "\"$version\" isn't a version like 0.2.0."; exit 1; }
+# macOS wants a second number that goes up with every version: 0.2.0 is 2000, 1.2.3 is 1002003.
+n=(${(s:.:)version}); number=$((n[1] * 1000000 + n[2] * 1000 + n[3]))
 out=.
 if [[ $1 == universal ]]; then
   out=$2
@@ -34,8 +41,8 @@ cat > $app/Contents/Info.plist <<P
 <key>CFBundleExecutable</key><string>DweckPaste</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.5</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$number</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
@@ -43,7 +50,10 @@ cat > $app/Contents/Info.plist <<P
 P
 # A lasting certificate lets macOS see each update as the same app, so it keeps its Accessibility permission.
 # Without one the build still works, but the permission has to be given again every time.
-cert="DweckPaste Signing"
-security find-identity -p codesigning | grep -q "\"$cert\"" || { echo "No \"$cert\" certificate here, so this build is unsigned."; cert=-; }
-codesign --force --sign "$cert" $app
-echo "Built ${app:a}"
+cert=$(developer_id)
+[[ -n $cert ]] || { echo "No Developer ID certificate for team $team here, so this build is unsigned."; cert=-; }
+# Apple only notarizes apps with the hardened runtime and a timestamp. The timestamp needs the internet, so other builds skip it.
+stamp=--timestamp=none
+[[ $1 == universal && $cert != - ]] && stamp=--timestamp
+codesign --force --options runtime $stamp --sign "$cert" $app
+echo "Built ${app:a} $version"
