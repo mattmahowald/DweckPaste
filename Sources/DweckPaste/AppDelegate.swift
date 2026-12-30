@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Keyboard.trusted = { true }
             Keyboard.press = { _ in true }
             Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
+            Keyboard.frontmostApplication = { 42 }
             Held.modifiers = { [] }; Held.escape = { false }
             Prefs.d.set(false, forKey: Key.previews)
             watcher.activated("local.dweckpaste.source")

@@ -99,10 +99,28 @@ enum SelfTest {
                 check("dismissing the overlay before release cannot paste into the background", targets == [99])
                 press()
                 check("a fresh press pastes into the newly focused app", targets == [99, 42])
+                // Slack doesn't say it has the keyboard, so the paste goes to the app in front.
+                Keyboard.focusedApplication = { nil }
+                press()
+                check("quick paste reaches an app that doesn't report focus", targets == [99, 42, 42])
+                d.set(true, forKey: Key.panelPastes)
+                b.choose?(h.latest!, .normal); wait(0.2)
+                d.set(false, forKey: Key.panelPastes)
+                check("a chosen card reaches an app that doesn't report focus", targets == [99, 42, 42, 42])
+                hot(Key.simple)
+                Keyboard.frontmostApplication = { 43 }
+                l.finish()
+                check("switching away from that app cancels the paste", targets.count == 4)
+                Keyboard.frontmostApplication = { 42 }
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(99) }
                 hot(Key.simple)
                 Keyboard.focusedApplication = { nil }
                 l.finish()
-                check("unknown focus cannot fall through to the background", targets == [99, 42])
+                check("dismissing the overlay over that app cancels the paste", targets.count == 4)
+                Keyboard.frontmostApplication = { nil }
+                press()
+                check("no paste without any destination", targets.count == 4)
+                Keyboard.frontmostApplication = { 42 }
                 Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
             }
 
