@@ -264,12 +264,12 @@ tbody th{font-weight:650;width:25%}
 .prose tbody th{width:9.5em;font-weight:400;white-space:nowrap}
 .prose .scroll+p{margin-top:1.4em}
 
-/* Badly pasted: clashing fonts, stuck highlights, broken bullets and the marks showing. Text still meets AA contrast. */
+/* Badly pasted, the way it really happens: leftover fonts, a stuck highlight, broken bullets and the marks showing. Text still meets AA contrast. */
 .raw{
   color-scheme:light;
   --paper:#fff; --wash:#fff; --ink:#000; --soft:#222; --line:#999; --accent:#0000ee; --mark:#c00000;
   --win:#fff; --win-bar:#ddd; --well:#ddd; --cap:#ddd; --hair:#888; --sel:#1f4954; --href:#0000ee; --shadow:none; --dent:0px;
-  --comic:"Comic Sans MS","Comic Sans","Chalkboard SE",cursive; --times:"Times New Roman",Times,serif; --courier:"Courier New",Courier,monospace; --impact:Impact,"Arial Narrow Bold",sans-serif;
+  --times:"Times New Roman",Times,serif; --courier:"Courier New",Courier,monospace;
 }
 .raw body{font:400 1rem/1.35 var(--times)}
 .raw .on-teal{background:#fff;color:#000}
@@ -277,58 +277,56 @@ tbody th{font-weight:650;width:25%}
 .raw .on-teal kbd{color:#000;background:#ddd;box-shadow:none}
 .raw .on-teal :focus-visible,.raw .top :focus-visible{outline-color:#00f}
 
-.raw .top{position:static;height:auto;flex-wrap:wrap;gap:2px 9px;padding:6px 8px;background:#e4e4e4;color:#000;font:1rem/1.3 var(--times);border-bottom:3px ridge #aaa}
+.raw .top{position:static;height:auto;flex-wrap:wrap;gap:2px 9px;padding:8px;background:#eee;color:#000;font:1rem/1.3 var(--times);border-bottom:1px solid #aaa}
 .raw .top a:not(.get){color:#0000ee;text-decoration:underline}
 .raw .top nav{gap:2px}
-.raw .brand{font:700 1.7rem/1 var(--comic);margin:0 34px 0 0}
-.raw .brand svg{width:52px;fill:#808080}
-.raw .flip{color:#000;font-family:var(--courier);background:#ff0;padding:2px}
+.raw .brand{font:700 1.2rem/1.2 var(--times);margin:0 24px 0 0}
+.raw .brand svg{fill:#808080}
+.raw .flip{color:#000;padding:2px}
 .raw .flip kbd{color:#000;background:#fff;box-shadow:inset 0 0 0 1px #000}
-.raw .get{background:#d0d0d0;color:#000!important;border:3px outset #eee;border-radius:0;padding:1px 6px;font:400 .85rem/1.4 Arial,sans-serif}
+.raw .get{background:#ddd;color:#000!important;border:1px solid #777;border-radius:0;padding:1px 6px;font:400 .85rem/1.4 Arial,sans-serif}
 
 .raw .junk{display:block;list-style:none}
-.raw .hero{display:block;min-height:0;padding:10px 8px 0}
-.raw .junk .j1{font:400 .8rem/1.3 Arial,sans-serif;background:#d3d3d3;display:inline}
-.raw .junk .j2{font:400 .85rem/1.3 Arial,sans-serif;border:1px solid #888;width:min(290px,66%);height:74px;margin:12px 0 4px 33%;padding:4px}
+.raw .hero{display:block;min-height:0;padding:14px 14px 0}
+.raw .junk .j1{font:400 .85rem/1.3 Arial,sans-serif}
+.raw .junk .j2{font:400 .85rem/1.3 Arial,sans-serif;border:1px solid #888;width:min(290px,66%);height:64px;margin:12px 0 22px;padding:4px}
 .raw .junk .j2 i{display:inline-block;border:1px solid #888;color:#00f;padding:0 5px;font-weight:700}
-.raw .say1{font:700 clamp(3rem,10.5vw,9.5rem)/.92 var(--comic);letter-spacing:0;margin:0 0 10px;color:#c00000}
-.raw .say1 .k{display:inline-flex;margin:0 0 0 7%;align-items:baseline}
+.raw .say1{font:700 clamp(2.6rem,6.4vw,5.4rem)/1.1 var(--times);letter-spacing:0;margin:0 0 18px;color:#000}
+.raw .say1 .k{display:inline-flex;margin:0;align-items:baseline}
 .raw .say1 .k>span{font-family:var(--times)}
-.raw .say1 .w{display:inline;margin:0;height:auto;font:400 .62em/1.2 var(--times);color:#000;white-space:normal;background:#ff0;word-spacing:.9em}
-.raw .say1 .w::before,.raw .say1 .w::after{content:"**" / "";font:400 1em var(--courier);color:#c00000}
+.raw .say1 .w{display:inline;margin:0 0 0 .2em;height:auto;font:400 1em/1.2 var(--times);white-space:normal}
+.raw .say1 .w::before,.raw .say1 .w::after{content:"**" / "";color:var(--mark)}
 .raw .keys{font-size:.62em;gap:0}
-.raw .keys i{background:#ccc;color:#000;border-radius:0;border:3px outset #eee;box-shadow:none;width:1.3em}
+.raw .keys i{background:#ddd;color:#000;border-radius:0;border:1px solid #777;box-shadow:none;width:1.3em}
 .raw .under{display:block}
-.raw .under p{max-width:none;font:400 1.4rem/2.1 var(--times);text-align:justify;text-align-last:justify}
-.raw .under p:first-child{display:inline;background:#1a5c6b;color:#fff;font:400 clamp(1.3rem,2.7vw,2.5rem)/1.6 var(--comic);text-align-last:auto}
-.raw .under .j3{font:400 clamp(2.2rem,5.4vw,5rem)/1 var(--impact);margin:22px 0 0 11%;color:#4b0082}
-.raw .under .j4{font:400 1.05rem/2.6 var(--courier);margin-left:-2px;background:#d3d3d3;width:fit-content}
-.raw .under .j5{font:italic 400 clamp(1.5rem,3.6vw,3.4rem)/1 var(--times);margin:0 0 14px 27%;color:#006400}
-.raw .under .j6{font:400 1rem/1.3 var(--courier);width:min(17em,70%);margin:0 0 10px 3%;border:1px solid #000;padding:3px}
-.raw .under .j7{font:400 1.25rem/1.3 var(--times);color:#0000ee;text-decoration:underline;overflow-wrap:anywhere;text-align:right;margin-left:22%}
-.raw .under .need{font:400 .8rem/1.3 Arial,sans-serif;background:#ffd1dc}
+.raw .under p{max-width:none;font:400 1.2rem/1.5 var(--times)}
+.raw .under p:first-child{display:inline;background:#1a5c6b;color:#fff;font:400 clamp(1.2rem,1.9vw,1.7rem)/1.6 Arial,sans-serif}
+.raw .under .j3{font:400 1.2rem/1.5 var(--times);margin-top:24px}
+.raw .under .j4{font:400 1.05rem/2 var(--courier);margin-left:9%;background:#e4e4e4;width:fit-content}
+.raw .under .j5{font:400 1.5rem/1.5 var(--times);margin-left:3%}
+.raw .under .j7{font:400 1.05rem/1.4 var(--times);color:#0000ee;text-decoration:underline;overflow-wrap:anywhere;margin:14px 0 26px}
+.raw .under .need{font:400 .85rem/1.5 Arial,sans-serif}
 .raw .btn{display:inline;border-radius:0;padding:0;background:none;color:#0000ee;font:400 1.15rem/1.4 var(--times);text-decoration:underline}
-.raw .btn .ic{width:2.6em;height:2.6em;vertical-align:middle;color:#808080}
-.raw .tip{display:inline;font-size:1rem;margin-left:5em}
+.raw .btn .ic{display:none}
+.raw .tip{display:inline;font-size:1rem;margin-left:2em}
 
-.raw .sec{padding:26px 8px 50px}
+.raw .sec{padding:44px 14px 40px}
 .raw .sec>*{margin-left:0}
-.raw :is(h2,h3,.title h1,.qa summary){font:700 1.5rem/1.2 var(--comic);letter-spacing:0}
-.raw .sec:nth-of-type(3n) h2{font:400 2.6rem/1 var(--impact);color:#4b0082;margin-left:18%}
-.raw .sec:nth-of-type(3n+1) h2{font:700 1.15rem/1.2 var(--courier);background:#ff0}
-.raw .sec:nth-of-type(3n+2) h2{font:italic 700 3rem/1 var(--times);color:#c00000;text-decoration:underline}
-.raw :is(.lead,.title p){font:400 1.35rem/2 var(--times);max-width:none;text-align:justify}
-.raw .sec:nth-of-type(even) .lead{font:400 1rem/1.3 var(--courier);background:#d3d3d3;text-align:right}
+.raw :is(h2,h3,.title h1,.qa summary){font:700 1.2rem/1.3 var(--times);letter-spacing:0}
+.raw h2{font-size:1.7rem}
+.raw .sec:nth-of-type(3n+1) h2{font:700 1.3rem/1.3 Arial,sans-serif}
+.raw :is(.lead,.title p){font:400 1.1rem/1.5 var(--times);max-width:none}
+.raw .sec:nth-of-type(3n) .lead{font:400 1rem/1.5 var(--courier);background:#e4e4e4}
 .raw .subs{display:block}
 .raw .subs li,.raw .qa details>p{padding-left:0}
 .raw .subs li{margin-bottom:6px}
-.raw .subs li:nth-child(2n){margin-left:24%;font-family:var(--courier)}
-.raw .subs li:nth-child(3n){margin-left:9%;font-family:var(--comic);background:#ffd1dc}
+.raw .subs li:nth-child(2n){margin-left:7%}
+.raw .subs li:nth-child(3n){margin-left:2%;font-family:Arial,sans-serif;font-size:.95rem}
 .raw .subs li:nth-child(2n) h3{font:400 1rem/1.2 Arial,sans-serif}
 .raw :is(.head,.subs li,.qa summary)::before{display:none}
 .raw :is(h2,h3,.title h1,.qa summary)::before{font-weight:400;color:var(--mark);white-space:pre}
 .raw h2::before{content:"## " / ""}
-.raw h3::before{content:"•\00a0o\00a0\00a0### " / ""}
+.raw h3::before{content:"### " / ""}
 .raw .qa summary::before{content:"### " / "";display:inline;width:auto;height:auto;box-shadow:none;background:none!important;margin-right:-12px}
 .raw .title h1::before{content:"# " / ""}
 .raw :is(p,.prose li) strong{font-weight:400}
@@ -336,7 +334,7 @@ tbody th{font-weight:650;width:25%}
 .raw :is(p,.prose li) a:not(.btn)::before{content:"[" / "";color:var(--mark)}
 .raw :is(p,.prose li) a:not(.btn)::after{content:"](" attr(href) ")" / "";color:var(--mark);overflow-wrap:anywhere}
 .raw :is(.prose ul,.prose ol){list-style:none;padding:0}
-.raw .prose li:nth-child(2n){margin-left:15%;font-family:var(--courier)}
+.raw .prose li:nth-child(2n){margin-left:5%}
 .raw .prose li::before{content:"- " / "";color:var(--mark)}
 .raw .foot p a::before,.raw .foot p a::after{content:none!important}
 .raw :is(.win,.desk,.tabs,.tabs button){border-radius:0}
