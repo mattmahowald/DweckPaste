@@ -35,12 +35,10 @@ extension Clip {
         guard !parts.isEmpty else { return nil }
         func trimmed(_ t: String) -> String { var t = t; while t.last?.isNewline == true { t.removeLast() }; return t }
         var c = Clip(text: parts.map { trimmed($0.text) }.joined(separator: "\n"))
-        // Plain copies stay plain. Once one part has formatting, the whole block is written out again,
-        // so each part keeps its lists and bold when the block is converted for the app it lands in.
-        guard parts.contains(where: { $0.html != nil }) else { return c }
-        let blocks = parts.flatMap { p in
-            Converter.read(html: p.html.map { String(decoding: $0, as: UTF8.self) }, plain: p.text) ?? paragraphs(trimmed(p.text))
-        }
+        // Parse each part independently so a line can't flow into the previous paragraph or list.
+        let parsed = parts.map { Converter.read(html: $0.html.map { String(decoding: $0, as: UTF8.self) }, plain: $0.text) }
+        guard parsed.contains(where: { $0 != nil }) else { return c }
+        let blocks = zip(parts, parsed).flatMap { part, blocks in blocks ?? paragraphs(trimmed(part.text)) }
         c.html = Data(HTMLOut.render(blocks).utf8)
         return c
     }

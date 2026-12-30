@@ -409,7 +409,16 @@ do {
     let bad = ["http://a.com", "https://localhost/x", "https://10.0.0.1/", "https://nas.local/", "https://wiki.corp/", "https://a.com/reset-password/abc", "https://a.com/x?token=1", "https://a.com/x?access_token=1", "https://a.com/x?apikey=1",
                "https://a.com/login", "https://a.com/i/Zx81Kq0aPw92mZQ7rT55b", "https://u:p@a.com/", "https://a.com:8443/", "https://a.com/x#id=A1b2C3d4E5f6G7h8I9j0K", "https://[::1]/"]
     check("safe links", good.filter { !Page.isSafeToVisit(URL(string: $0)!) }.joined(separator: " "), ""); check("risky links", bad.filter { Page.isSafeToVisit(URL(string: $0)!) }.joined(separator: " "), "")
+    let preview = History(file: nil)
+    let longURL = "https://example.org/" + String(repeating: "a", count: 1500) + "?token=private"
+    preview.add(Clip(text: longURL))
+    yes("a shortened URL cannot offer a preview", preview.search("").first?.link == nil)
+    yes("sensitive image URL refused", Page.read("<meta property='og:image' content='https://example.org/invite/123'>", at: b).image == nil)
     let l = History(file: nil); l.add(Clip(text: "https://a.com")); l.setPage(l.latest!, "Lovely Title", nil)
+    let changed = preview.latest!
+    preview.setText(changed, "https://example.org/new")
+    yes("late preview discarded after editing", !preview.setPage(changed, "Old", nil, for: URL(string: longURL)!) && preview.clip(id: changed)?.page == nil)
+    yes("new preview for same row succeeds", preview.setPage(changed, "New", nil, for: URL(string: "https://example.org/new")!) && preview.clip(id: changed)?.page == "New")
     yes("found by page title", l.search("lovely").count == 1 && l.search("lovely")[0].page == "Lovely Title" && l.search("a.com lovely").count == 1)
 }
 // The words in pictures
@@ -560,7 +569,13 @@ do {
     var pw = Clip(text: "hunter2"); pw.secret = true
     let file = Clip(files: [URL(fileURLWithPath: "/tmp/a.txt")])
     check("joined by a line break, in the order given", Clip.merged([steps, list, words])!.text, "1. c\n2. d\n- a\n- b\n2 * 3")
-    yes("plain copies stay plain", Clip.merged([list, steps])!.html == nil)
+    yes("plain copies stay plain", Clip.merged([words, words])!.html == nil)
+    let long = Clip(text: "**Bold** " + String(repeating: "long ", count: 14) + "line")
+    w.activated("slack")
+    w.place(Clip.merged([long, words])!)
+    yes("hard boundary after long copy", pb.string(forType: .html)?.contains("line</p><p>2 * 3") == true)
+    w.place(Clip.merged([list, words])!)
+    yes("new copy does not join last list item", pb.string(forType: .html)?.contains("</ul><p>2 * 3") == true)
     check("passwords and files are left out", Clip.merged([list, pw, file, words])!.text, "- a\n- b\n2 * 3")
     yes("nothing left, nothing made", Clip.merged([pw, file]) == nil && Clip.merged([]) == nil)
     let rich = Clip(text: "Title\nx", html: Data("<p><b>Title</b></p><ul><li>x</li></ul>".utf8))
@@ -642,6 +657,22 @@ let page = "<meta charset='utf-8'><p style=\"color:red\" title='a > b'>Tom&nbsp;
 check("html", every.apply(html: page), "<meta charset='utf-8'><p style=\"color:red\" title='a > b'>Tom &amp; &#8220;Jerry&#8221; &eacute; <a class=x href=\"https://x.org/?p=1\">go now</a></p><!-- \"c\"&nbsp; --><pre>\"p\"&nbsp;https://x.org/?utm_source=a</pre><p><code>&nbsp;\"c\"</code> it&#8217;s</p><style>p::before { content: \"x\" }</style>")
 check("html left alone when clean", every.apply(html: "<p>Caf&eacute; &copy; 2026 &amp; <b>on</b></p>"), "<p>Caf&eacute; &copy; 2026 &amp; <b>on</b></p>")
 check("html links only", links.apply(html: "<a href='https://x.org/?gclid=1'>“x”&nbsp;https://x.org/?a=1&amp;gclid=2</a>"), "<a href='https://x.org/'>&#8220;x&#8221;&#160;https://x.org/?a=1</a>")
+
+// Whitespace in code must survive parsing, clean-ups and rendering.
+do {
+    let recipe = "\tmake\u{a0}all"
+    let html = "<pre><code>\tmake&nbsp;all</code></pre>"
+    for (input, plain) in [(nil as String?, "~~~\n\(recipe)\n~~~"), (html, "")] {
+        let blocks = Cleanups.standard.apply(Converter.read(html: input, plain: plain) ?? [])
+        let out = Converter.write(blocks, as: .rich, look: Look())
+        check("code text survives", out["public.utf8-plain-text"] ?? "", recipe)
+        yes("code tab survives in RTF", out["public.rtf"]?.contains("\\tab make") == true)
+        yes("code survives HTML round trip", TextOut.plain(HTML.parse(out["public.html"] ?? "")) == recipe)
+    }
+    let anchor = "<pre><a href='https://x.org/?gclid=3'>url</a></pre>"
+    check("code links stay verbatim", Cleanups.standard.apply(html: anchor), anchor)
+    check("nested code keeps tabs", md("- a\n  ~~~\n  \(recipe)\n  ~~~"), "<ul><li>a<pre><code>\(recipe)</code></pre></li></ul>")
+}
 
 // Clean-ups on the clipboard
 let cpb = NSPasteboard(name: .init("dweckpaste.check.clean"))

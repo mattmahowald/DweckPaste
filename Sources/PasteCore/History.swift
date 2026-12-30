@@ -21,7 +21,7 @@ public struct Clip {
     var sensitive = false           // keep recognized passwords verbatim even when saved by explicit opt-in
     public var secret = false       // a password: never saved, and its text is left out of lists
     public var length = 0           // full length of the text; lists carry only its beginning
-    public init(text: String, html: Data? = nil, rtf: Data? = nil) { self.text = text; self.html = html; self.rtf = rtf; length = text.count }
+    public init(text: String, html: Data? = nil, rtf: Data? = nil) { self.text = text; self.html = html; self.rtf = rtf; length = text.unicodeScalars.count }
 
     /// A picture. Nil when the data isn't one.
     public init?(image: Data) {
@@ -58,8 +58,9 @@ public struct Clip {
 extension Clip {
     /// The web address, when the copy is nothing else.
     public var link: URL? {
+        guard kind == .text, !secret, !sensitive, text.unicodeScalars.count == length else { return nil }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard kind == .text, t.count < 2_100, !t.contains(where: \.isWhitespace), let u = URL(string: t),
+        guard t.count < 2_100, !t.contains(where: \.isWhitespace), let u = URL(string: t),
               ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host?.isEmpty == false else { return nil }
         return u
     }
@@ -172,8 +173,10 @@ public final class History: ObservableObject {
         return c
     }
     /// What was found at a link: its title and a small picture.
-    public func setPage(_ id: Int64, _ title: String, _ image: Data?) {
-        store.run("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
+    @discardableResult
+    public func setPage(_ id: Int64, _ title: String, _ image: Data?, for url: URL? = nil) -> Bool {
+        if let url, clip(id: id)?.link != url { return false }
+        return store.change("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
     }
 
     /// Replaces a text item's words with an edited version. The formatting it was copied with no longer matches, so it goes.

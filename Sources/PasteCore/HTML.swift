@@ -159,8 +159,8 @@ public enum HTML {
         }
 
         mutating func add(_ text: String, _ st: Run, pre: Bool) {
-            var t = text.replacingOccurrences(of: "\u{A0}", with: " ").replacingOccurrences(of: "\u{200B}", with: "")
-            if !pre {
+            var t = st.code ? text : text.replacingOccurrences(of: "\u{A0}", with: " ").replacingOccurrences(of: "\u{200B}", with: "")
+            if !pre && !st.code {
                 var o = "", space = runs.last?.text.last?.isWhitespace ?? true
                 for ch in t {
                     if ch.isWhitespace { if !space { o.append(" "); space = true } } else { o.append(ch); space = false }
@@ -202,10 +202,8 @@ public enum HTML {
                 if !r.isEmpty { out.append(.heading(Int(n.tag.dropFirst())!, r)) }
             case "pre":
                 flush()
-                var t = HTML.rawText(n)
-                while t.last?.isNewline == true { t.removeLast() }
-                while t.first?.isNewline == true { t.removeFirst() }
-                if !t.isEmpty { out.append(.code(t.replacingOccurrences(of: "\u{A0}", with: " "))) }
+                let t = HTML.rawText(n)
+                if !t.isEmpty { out.append(.code(t)) }
             case "blockquote":
                 flush()
                 var b = Builder(); for k in n.kids { b.walk(k, st, pre: pre) }; b.flush()
