@@ -30,34 +30,34 @@ final class Editor: NSPanel {
         minSize = NSSize(width: 440, height: 240)
 
         let t = textView
-        t.isRichText = false; t.allowsUndo = true; t.font = .systemFont(ofSize: 13.5); t.textContainerInset = NSSize(width: 8, height: 10)
+        t.isRichText = false; t.allowsUndo = true; t.font = .preferredFont(forTextStyle: .body); t.textContainerInset = NSSize(width: Theme.Space.sm, height: Theme.Space.sm)
         // The words are pasted as typed. Tidying in App Rules is where quotes and dashes get changed.
         t.isAutomaticQuoteSubstitutionEnabled = false; t.isAutomaticDashSubstitutionEnabled = false; t.isAutomaticTextReplacementEnabled = false
         t.isAutomaticSpellingCorrectionEnabled = false; t.isAutomaticLinkDetectionEnabled = false
         t.setAccessibilityLabel("Text to paste")
         scroll.borderType = .noBorder
-        let box = NSBox(); box.boxType = .custom; box.titlePosition = .noTitle; box.cornerRadius = 8; box.borderWidth = 1
+        let box = NSBox(); box.boxType = .custom; box.titlePosition = .noTitle; box.cornerRadius = Theme.Radius.control; box.borderWidth = 1
         box.borderColor = .separatorColor; box.fillColor = .textBackgroundColor; box.contentViewMargins = NSSize(width: 1, height: 1); box.contentView = scroll
 
-        heading.font = .systemFont(ofSize: 13, weight: .semibold); heading.lineBreakMode = .byTruncatingTail
-        note.font = .systemFont(ofSize: 11.5); note.textColor = .secondaryLabelColor; note.lineBreakMode = .byTruncatingTail
+        heading.font = .preferredFont(forTextStyle: .headline); heading.lineBreakMode = .byTruncatingTail
+        note.font = .preferredFont(forTextStyle: .subheadline); note.textColor = .secondaryLabelColor; note.lineBreakMode = .byTruncatingTail
         for l in [heading, note] { l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
         icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.widthAnchor.constraint(equalToConstant: 32).isActive = true; icon.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        let words = NSStackView(views: [heading, note]); words.orientation = .vertical; words.alignment = .leading; words.spacing = 2
-        let head = NSStackView(views: [icon, words]); head.spacing = 10
+        icon.widthAnchor.constraint(equalToConstant: Theme.Size.appIcon).isActive = true; icon.heightAnchor.constraint(equalToConstant: Theme.Size.appIcon).isActive = true
+        let words = NSStackView(views: [heading, note]); words.orientation = .vertical; words.alignment = .leading; words.spacing = Theme.Space.xxs
+        let head = NSStackView(views: [icon, words]); head.spacing = Theme.Space.md
 
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancel)), save = NSButton(title: "Save", target: self, action: #selector(saveOnly))
         cancel.toolTip = "Esc"; save.toolTip = "⌘S"; pasteButton.toolTip = "⌘↩"; pasteButton.target = self
         pasteButton.keyEquivalent = "\r"; pasteButton.keyEquivalentModifierMask = .command      // for its look; the keys are handled in sendEvent
         let keys = NSTextField(labelWithString: "⌘S saves  ·  Esc cancels")
-        keys.font = .systemFont(ofSize: 11); keys.textColor = .tertiaryLabelColor; keys.lineBreakMode = .byTruncatingTail
+        keys.font = .preferredFont(forTextStyle: .subheadline); keys.textColor = .tertiaryLabelColor; keys.lineBreakMode = .byTruncatingTail
         keys.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let space = NSView(); space.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [keys, space, cancel, save, pasteButton]); row.spacing = 8
+        let row = NSStackView(views: [keys, space, cancel, save, pasteButton]); row.spacing = Theme.Space.sm
 
         let all = NSStackView(views: [head, box, row])
-        all.orientation = .vertical; all.alignment = .leading; all.spacing = 12
+        all.orientation = .vertical; all.alignment = .leading; all.spacing = Theme.Space.md
         all.edgeInsets = NSEdgeInsets(top: 34, left: 18, bottom: 16, right: 18)      // below the window's close button
         for v in [head, box, row] { v.trailingAnchor.constraint(equalTo: all.trailingAnchor, constant: -18).isActive = true }
         contentView = all

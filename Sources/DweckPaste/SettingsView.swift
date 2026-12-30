@@ -51,7 +51,7 @@ struct Pane<Content: View, Bar: View>: View {
                 form.fixedSize(horizontal: false, vertical: true)
                 form
             }
-            bar.padding(.horizontal, 20).padding(.bottom, 20)
+            bar.padding(.horizontal, Theme.Space.xl).padding(.bottom, Theme.Space.xl)
         }
         .frame(width: Self.width)
         .frame(maxHeight: Self.tallest)
@@ -80,7 +80,7 @@ struct GeneralPane: View {
             Section {
                 LabeledContent {
                     if allowed {
-                        Label { Text("Allowed") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                        Label { Text("Allowed") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Colors.success) }
                     } else {
                         Button("Open System Settings…") { Keyboard.openPermission() }
                             .accessibilityHint("Opens Privacy & Security, Accessibility, where you allow DweckPaste to paste")

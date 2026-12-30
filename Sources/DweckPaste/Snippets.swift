@@ -82,26 +82,25 @@ struct SnippetView: View {
     @FocusState private var naming: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
             TextField("Name, such as “Email signature”", text: $draft.name).textFieldStyle(.roundedBorder).focused($naming).accessibilityLabel("Name")
             if draft.hasText {
-                TextEditor(text: $draft.text).font(.system(size: 13)).scrollContentBackground(.hidden).padding(6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.15)))
+                TextEditor(text: $draft.text).font(Theme.Fonts.body).scrollContentBackground(.hidden).padding(Theme.Space.xs)
+                    .textWell()
                     .frame(height: 190).accessibilityLabel("Text")
                 Text(verbatim: "Type or paste the text. Lines that start with “- ” or “1. ” and words in **stars** paste as real lists and bold in Word, Mail and your other apps with a rule.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(Theme.Fonts.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if let c = draft.clip {
                 Label(c.firstLine(60), systemImage: c.symbol).foregroundStyle(.secondary).lineLimit(1)
             }
             HStack {
-                Text("Snippets stay pinned until you delete them.").font(.callout).foregroundStyle(.secondary)
+                Text("Snippets stay pinned until you delete them.").font(Theme.Fonts.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
                 Button("Save", action: save).keyboardShortcut(.defaultAction).disabled(!draft.canSave)
             }
         }
-        .padding(20).frame(width: 480)
+        .padding(Theme.Space.xl).frame(width: 480)
         .onAppear { naming = true }
     }
 }

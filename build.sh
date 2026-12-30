@@ -28,10 +28,25 @@ if [[ ! -f AppIcon.icns ]]; then
   swift icon.swift "$tmp"
   iconutil -c icns "$tmp" -o AppIcon.icns
 fi
+# The accent color macOS paints controls with. Compiling it needs Xcode, so the compiled file is kept in the
+# repository, with the checksum of the colors it was made from. Git doesn't keep file times, so the checksum
+# is what says whether the colors have changed since.
+colors=$(shasum -a 256 Assets.xcassets/AccentColor.colorset/Contents.json | cut -d' ' -f1)
+if [[ ! -f Assets.car || "$colors" != "$(cat Assets.car.sha256 2>/dev/null)" ]]; then
+  if xcrun --find actool >/dev/null 2>&1; then
+    tmp=$(mktemp -d)
+    xcrun actool Assets.xcassets --compile "$tmp" --platform macosx --minimum-deployment-target 14.0 --accent-color AccentColor --output-partial-info-plist "$tmp/partial.plist" >/dev/null
+    cp "$tmp/Assets.car" Assets.car && echo "$colors" > Assets.car.sha256
+    rm -rf "$tmp"
+  else
+    [[ -f Assets.car ]] || { echo "Assets.car is missing and making it needs Xcode."; exit 1; }
+    echo "Assets.xcassets changed but Xcode isn't here to compile it, so this build keeps the old accent color."
+  fi
+fi
 app=$out/$name.app
 mkdir -p "$app"/Contents/{MacOS,Resources}
 cp $bin $app/Contents/MacOS/DweckPaste
-cp AppIcon.icns $app/Contents/Resources/
+cp AppIcon.icns Assets.car $app/Contents/Resources/
 cat > $app/Contents/Info.plist <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,6 +55,7 @@ cat > $app/Contents/Info.plist <<P
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleExecutable</key><string>DweckPaste</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
+<key>NSAccentColorName</key><string>AccentColor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$number</string>

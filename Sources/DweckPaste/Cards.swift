@@ -8,7 +8,7 @@ struct Source {
     let name: String, icon: NSImage?, tint: Color
     private static var known: [String: Source] = [:]
     static func of(_ id: String?) -> Source {
-        guard let id else { return Source(name: "", icon: nil, tint: Color(red: 0.36, green: 0.40, blue: 0.46)) }
+        guard let id else { return Source(name: "", icon: nil, tint: Theme.Colors.neutralHeader) }
         if let s = known[id] { return s }
         let icon = Rules.url(id).map { NSWorkspace.shared.icon(forFile: $0.path) }
         let s = Source(name: Rules.name(id), icon: icon, tint: icon.map(tint) ?? of(nil).tint)
@@ -75,55 +75,46 @@ extension Clip {
 struct BarView: View {
     @ObservedObject var model: BarModel
     let act: (Clip, Bar.Action) -> Void
-    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 16) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                    TextField("Type to search", text: $model.query).textFieldStyle(.plain).focused($focused)
-                    if !model.query.isEmpty {
-                        Button { model.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel("Clear search")
-                    }
-                }
-                .font(.system(size: 14)).padding(.horizontal, 12).frame(width: 300, height: 32)
-                .background(Capsule().fill(.primary.opacity(0.07)))
-                Button { act(Clip(text: ""), .newSnippet) } label: { Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32).background(Circle().fill(.primary.opacity(0.07))) }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("New snippet (⌘N)").accessibilityLabel("New snippet")
-                Spacer()
-                let paste = Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"
-                if model.marked.isEmpty {
-                    HStack(spacing: 14) { hint("↩", paste); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘E", "Edit"); hint("⌘S", "Snippet"); hint("⌥S", "Select several") }
-                } else {
-                    HStack(spacing: 14) { hint("↩", "\(paste) \(model.marked.count) together"); hint("⌘↩", "Paste one at a time"); hint("⌥S", "Select"); hint("Esc", "Clear") }
-                }
+        VStack(spacing: 0) {
+            HStack(spacing: Theme.Space.md) {
+                SearchWell(text: $model.query).frame(width: 300)
+                WellButton(symbol: "plus", title: "New snippet", tip: "New snippet (⌘N)") { act(Clip(text: ""), .newSnippet) }
+                Spacer(minLength: Theme.Space.lg)
+                hints
             }
-            .padding(.horizontal, 20)
-            if model.clips.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: model.query.isEmpty ? "list.bullet.clipboard" : "magnifyingglass").font(.title).foregroundStyle(.tertiary)
-                    Text(model.query.isEmpty ? "Copy something and it will show up here." : "Nothing matches “\(model.query)”.").foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else { cards }
+            .padding(.horizontal, Theme.Space.xl)
+            if model.clips.isEmpty { empty } else { cards }
         }
-        .padding(.vertical, 16)
-        .onAppear { focused = true }
+        .padding(.top, Theme.Space.lg)
     }
 
-    private func hint(_ k: String, _ t: String) -> some View {
-        HStack(spacing: 5) {
-            Text(k).font(.system(size: 11, weight: .medium, design: .rounded)).padding(.horizontal, 5).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(.primary.opacity(0.08)))
-            Text(t).font(.system(size: 12))
+    @ViewBuilder private var hints: some View {
+        let paste = Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"
+        HStack(spacing: Theme.Space.md) {
+            if model.marked.isEmpty {
+                KeyHint("↩", paste); KeyHint("⇧↩", "Plain text"); KeyHint("Space", "Preview"); KeyHint("⌥P", "Pin"); KeyHint("⌘E", "Edit"); KeyHint("⌘S", "Snippet"); KeyHint("⌥S", "Select several")
+            } else {
+                KeyHint("↩", "\(paste) \(model.marked.count) together"); KeyHint("⌘↩", "Paste one at a time"); KeyHint("⌥S", "Select"); KeyHint("Esc", "Clear")
+            }
         }
-        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+
+    private var empty: some View {
+        ContentUnavailableView {
+            Label(model.query.isEmpty ? "Nothing copied yet" : "Nothing matches “\(model.query)”", systemImage: model.query.isEmpty ? "list.bullet.clipboard" : "magnifyingglass")
+        } description: {
+            Text(model.query.isEmpty ? "Copy something and it will show up here." : "Check the spelling, or try a different word.")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var cards: some View {
         ScrollViewReader { scroll in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 14) {
+                LazyHStack(spacing: Theme.Space.lg) {
                     ForEach(Array(model.clips.enumerated()), id: \.element.id) { i, c in
                         CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history, mark: model.marked.firstIndex(of: c.id).map { $0 + 1 })
                             // Once cards are being picked, a click picks another instead of pasting.
@@ -153,8 +144,10 @@ struct BarView: View {
                             }
                     }
                 }
-                .padding(.horizontal, 20).padding(.vertical, 4)
+                .padding(.horizontal, Theme.Space.xl)
             }
+            // The selected card's ring and shadow reach past the row.
+            .scrollClipDisabled()
             .onAppear { go(scroll) }
             .onChange(of: model.selected) { go(scroll) }
             .onChange(of: model.query) { go(scroll) }
@@ -166,87 +159,98 @@ struct BarView: View {
 struct CardView: View {
     let clip: Clip, number: Int?, selected: Bool, history: History
     var mark: Int?      // its place among the cards picked to paste together
-    private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
     var body: some View {
         let from = Source.of(clip.app)
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                if let mark {
-                    Text("\(mark)").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(from.tint)
-                        .frame(width: 24, height: 24).background(Circle().fill(.white)).accessibilityLabel("Selected, number \(mark)")
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text(clip.name ?? clip.kindName).font(.system(size: 13, weight: .semibold))
-                        if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
-                    }
-                    if clip.date != nil { Text(clip.ago).font(.system(size: 11)).opacity(0.9) }
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-                if let i = from.icon { Image(nsImage: i).resizable().frame(width: 32, height: 32).accessibilityLabel("from \(from.name)") }
-                else { Image(systemName: clip.symbol).font(.system(size: 15, weight: .medium)).opacity(0.8).accessibilityHidden(true) }
-            }
-            .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 46).background(from.tint)
+            header(from)
             content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-            HStack {
-                Text(clip.detail).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                if clip.hasWords { Image(systemName: "text.viewfinder").help("Has text you can search for. ⇧Return pastes the text.").accessibilityLabel("Has text") }
-                if let number { Text("⌘\(number)").accessibilityHidden(true) }
-            }
-            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).frame(height: 26)
+            footer
         }
-        .frame(width: 214, height: 212)
-        .background(Color(nsColor: .textBackgroundColor))
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(selected || mark != nil ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 4 : mark != nil ? 2 : 1))
-        .contentShape(shape)
+        .frame(width: Theme.Size.card.width, height: Theme.Size.card.height)
+        .cardChrome(selected: selected, picked: mark != nil)
         .help(from.name.isEmpty ? "" : "Copied from \(from.name)")
+    }
+
+    /// Colored by the app the copy came from, which is how a card is recognized at a glance.
+    private func header(_ from: Source) -> some View {
+        HStack(spacing: Theme.Space.sm) {
+            if let mark { PickBadge(number: mark, tint: from.tint).transition(.scale.combined(with: .opacity)) }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: Theme.Space.xs) {
+                    Text(clip.name ?? clip.kindName).font(Theme.Fonts.headline)
+                    if clip.pinned { Image(systemName: "pin.fill").font(Theme.Fonts.micro).accessibilityLabel("Pinned") }
+                }
+                if clip.date != nil { Text(clip.ago).font(Theme.Fonts.caption).opacity(0.9) }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            if let i = from.icon {
+                Image(nsImage: i).resizable().frame(width: Theme.Size.appIcon, height: Theme.Size.appIcon)
+                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1).accessibilityLabel("from \(from.name)")
+            } else { Image(systemName: clip.symbol).font(Theme.Fonts.field.weight(.medium)).opacity(0.8).accessibilityHidden(true) }
+        }
+        .foregroundStyle(Theme.Colors.onAccent).padding(.horizontal, Theme.Space.md).frame(height: Theme.Size.cardHeader)
+        .background(from.tint.gradient)
+        .motion(Theme.Motion.appear, value: mark)
+    }
+
+    private var footer: some View {
+        HStack {
+            Text(clip.detail).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: Theme.Space.xs)
+            if clip.hasWords { Image(systemName: "text.viewfinder").help("Has text you can search for. ⇧Return pastes the text.").accessibilityLabel("Has text") }
+            if let number { Text("⌘\(number)").accessibilityHidden(true) }
+        }
+        .font(Theme.Fonts.caption).monospacedDigit().foregroundStyle(.secondary).padding(.horizontal, Theme.Space.md).frame(height: Theme.Size.cardFooter)
     }
 
     @ViewBuilder private var content: some View {
         if clip.secret {
-            VStack(spacing: 8) {
-                Image(systemName: "key.fill").font(.system(size: 30)).foregroundStyle(.secondary)
-                Text("Disappears after one paste").font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            VStack(spacing: Theme.Space.sm) {
+                Image(systemName: "key.fill").font(Theme.Fonts.glyph).foregroundStyle(.tertiary)
+                Text("Disappears after one paste").font(Theme.Fonts.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
-            .padding(12)
+            .padding(Theme.Space.md)
         } else if clip.kind == .image {
-            if let i = history.thumb(clip.id).flatMap(NSImage.init(data:)) { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).padding(8) }
-        } else if clip.kind == .files {
-            VStack(spacing: 8) {
-                if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 56, height: 56) }
-                Text(clip.firstLine(40)).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+            if let i = history.thumb(clip.id).flatMap(NSImage.init(data:)) {
+                Image(nsImage: i).resizable().aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous)).padding(Theme.Space.sm)
             }
-            .padding(.horizontal, 12)
+        } else if clip.kind == .files {
+            VStack(spacing: Theme.Space.sm) {
+                if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 56, height: 56) }
+                Text(clip.firstLine(40)).font(Theme.Fonts.callout).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, Theme.Space.md)
         } else if let c = clip.color {
-            Text(clip.text.trimmingCharacters(in: .whitespacesAndNewlines)).font(.system(size: 17, weight: .semibold, design: .monospaced))
-                .padding(.horizontal, 10).padding(.vertical, 5).background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
+            Text(clip.text.trimmingCharacters(in: .whitespacesAndNewlines)).font(Theme.Fonts.swatch)
+                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.Colors.surface))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(red: c[0], green: c[1], blue: c[2], opacity: c[3]))
         } else if let u = clip.link, let title = clip.page, !title.isEmpty {
             let picture = history.thumb(clip.id).flatMap(NSImage.init(data:))
             VStack(alignment: .leading, spacing: 0) {
                 if let picture { Color.clear.frame(height: 78).overlay { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill) }.clipped().accessibilityHidden(true) }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(picture == nil ? 4 : 2)
-                    Text((u.host ?? "").replacingOccurrences(of: "www.", with: "")).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(title).font(Theme.Fonts.headline).lineLimit(picture == nil ? 4 : 2)
+                    Text((u.host ?? "").replacingOccurrences(of: "www.", with: "")).font(Theme.Fonts.callout).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .padding(.horizontal, 12).padding(.top, 9)
+                .padding(.horizontal, Theme.Space.md).padding(.top, Theme.Space.sm)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if let u = clip.link {
-            VStack(alignment: .leading, spacing: 5) {
-                Image(systemName: "link").font(.system(size: 18, weight: .medium)).foregroundStyle(.tint)
-                Text((u.host ?? "").replacingOccurrences(of: "www.", with: "")).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text(clip.text).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3)
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Image(systemName: "link").font(Theme.Fonts.title).foregroundStyle(Theme.Colors.accent)
+                Text((u.host ?? "").replacingOccurrences(of: "www.", with: "")).font(Theme.Fonts.headline).lineLimit(1)
+                Text(clip.text).font(Theme.Fonts.callout).foregroundStyle(.secondary).lineLimit(3)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(Theme.Space.md)
         } else {
-            Text(clip.text.trimmingCharacters(in: .newlines)).font(.system(size: 12.5)).lineSpacing(1.5)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, 12).padding(.top, 10)
+            Text(clip.text.trimmingCharacters(in: .newlines)).font(Theme.Fonts.callout).lineSpacing(2)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, Theme.Space.md).padding(.top, Theme.Space.md)
+                .fadesOut()
         }
     }
 }
@@ -254,25 +258,31 @@ struct CardView: View {
 struct PreviewView: View {
     let clip: Clip, image: NSImage?
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(clip.name ?? clip.kindName).font(.headline).lineLimit(1)
+        let from = Source.of(clip.app)
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            HStack(spacing: Theme.Space.sm) {
+                if let i = from.icon { Image(nsImage: i).resizable().frame(width: Theme.Size.rowIcon, height: Theme.Size.rowIcon).accessibilityHidden(true) }
+                Text(clip.name ?? clip.kindName).font(Theme.Fonts.headline).lineLimit(1)
                 Spacer()
-                Text([Source.of(clip.app).name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
+                Text([from.name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Fonts.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             if clip.secret { Text("Hidden. It disappears after one paste.").foregroundStyle(.secondary) }
             else if clip.link != nil {
-                if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                if let t = clip.page, !t.isEmpty { Text(t).font(.title3.bold()).lineLimit(2) }
+                if let image { picture(image) }
+                if let t = clip.page, !t.isEmpty { Text(t).font(Theme.Fonts.title).lineLimit(2) }
                 Text(clip.text).foregroundStyle(.secondary).lineLimit(3)
-            } else if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else if let image { picture(image) }
             else {
                 ScrollView {
-                    Text(clip.text.prefix(20_000)).font(.system(size: 13)).lineSpacing(2).textSelection(.disabled).frame(maxWidth: .infinity, alignment: .leading)
-                    if clip.length > 20_000 { Text("Showing the first 20,000 characters.").foregroundStyle(.secondary).padding(.top, 8) }
+                    Text(clip.text.prefix(20_000)).font(Theme.Fonts.body).lineSpacing(2).textSelection(.disabled).frame(maxWidth: .infinity, alignment: .leading)
+                    if clip.length > 20_000 { Text("Showing the first 20,000 characters.").foregroundStyle(.secondary).padding(.top, Theme.Space.sm) }
                 }
             }
         }
-        .padding(16)
+        .padding(Theme.Space.lg)
+    }
+    private func picture(_ i: NSImage) -> some View {
+        Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

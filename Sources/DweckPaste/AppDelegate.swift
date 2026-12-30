@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var reader = PictureReader(history: history)
     #if DEBUG
     /// A run that only checks or draws: it keeps to its own clipboard and shows no welcome.
-    static let staged = ["DWECK_SELFTEST", "DWECK_PICTURES", "DWECK_SETTINGS"].contains { ProcessInfo.processInfo.environment[$0] != nil }
+    static let staged = ["DWECK_SELFTEST", "DWECK_PICTURES", "DWECK_SETTINGS", "DWECK_GALLERY", "DWECK_GLASS"].contains { ProcessInfo.processInfo.environment[$0] != nil }
     let pb = staged ? NSPasteboard(name: .init("local.dweckpaste.selftest")) : NSPasteboard.general
     #else
     let pb = NSPasteboard.general
@@ -103,6 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !Prefs.d.bool(forKey: Key.welcomed), !Self.staged { welcome() }
         if let dir = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] { SelfTest.run(self, dir) }
         if let dir = ProcessInfo.processInfo.environment["DWECK_PICTURES"] { DispatchQueue.main.async { Showcase.run(dir) } }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_GALLERY"] { DispatchQueue.main.async { Showcase.gallery(dir) } }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_GLASS"] { DispatchQueue.main.async { Showcase.glass(dir, dark: ProcessInfo.processInfo.environment["DWECK_DARK"] != nil) } }
         if let dir = ProcessInfo.processInfo.environment["DWECK_SETTINGS"] { DispatchQueue.main.async { let r = Showcase.settings(dir, rules: self.rules); for (n, s) in r.sizes { print(n, s) }; for n in r.unnamed { print("no name:", n) }; print("finished"); exit(0) } }
         #else
         if !Prefs.d.bool(forKey: Key.welcomed) { welcome() }
