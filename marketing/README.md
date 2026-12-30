@@ -1,6 +1,6 @@
 # The DweckPaste film
 
-`DweckPaste.mp4` is a 62-second film of how the app works: 1920 × 1080, 60 frames a second, with sound.
+`DweckPaste.mp4` is a 62-second film of how the app works: 1920 × 1080, 60 frames a second, with sound. It plays at [dweckpaste.app/film](https://dweckpaste.app/film/), because GitHub won’t play a video this big.
 
 Everything in it is made by the code here. The windows and cards are redrawn from the app's own look with made-up content, and the music is synthesized by `music.py`, so there are no samples or stock tracks to license.
 
