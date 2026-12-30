@@ -38,6 +38,7 @@ public struct Clip {
         fileURLs = files
     }
     fileprivate var fileURLs: [URL]?
+    fileprivate var encodedFiles: Data? { try? fileURLs.map { try PropertyListEncoder().encode($0) } }
     // Older histories have only the newline-separated display text.
     public var files: [URL] { fileURLs ?? (kind == .files ? text.split(separator: "\n").map { URL(fileURLWithPath: String($0), isDirectory: $0.hasSuffix("/")) } : []) }
 
@@ -93,7 +94,7 @@ public struct HistoryOptions {
 public final class History: ObservableObject {
     @Published public private(set) var storageWarning: String?
     public private(set) var count = 0
-    public private(set) var position = 0
+    public private(set) var lastUsed: Int64?
     public var options: HistoryOptions {
         didSet {
             if options.save != oldValue.save { move() }
@@ -160,12 +161,19 @@ public final class History: ObservableObject {
     }
     private func list(_ sql: String, _ args: [Any?]) -> [Clip] { var o: [Clip] = []; store.run(sql, args) { o.append(Self.clip($0)) }; return o }
 
-    public func clip(at i: Int) -> Clip? {
-        guard i >= 0, i < count else { return nil }
-        // Count from the nearer end.
-        return i <= count / 2 ? list("SELECT \(Self.columns) FROM clips ORDER BY ord DESC LIMIT 1 OFFSET ?", [i]).first
-                              : list("SELECT \(Self.columns) FROM clips ORDER BY ord LIMIT 1 OFFSET ?", [count - 1 - i]).first
+    public func contains(_ id: Int64) -> Bool {
+        if id < 0 { return secrets.contains { $0.id == id } }
+        return store.number("SELECT EXISTS(SELECT 1 FROM clips WHERE id = ?)", [id]) == 1
     }
+
+    /// Queue rows need neither original formatting nor full-resolution images.
+    public func listed(_ ids: [Int64]) -> [Clip] {
+        ids.compactMap { id in
+            if id < 0 { return secrets.first { $0.id == id }.map(masked) }
+            return list("SELECT \(Self.brief) FROM clips WHERE id = ?", [id]).first
+        }
+    }
+
     public func clip(id: Int64) -> Clip? {
         if id < 0 { return secrets.first { $0.id == id } }
         var c = list("SELECT \(Self.columns) FROM clips WHERE id = ?", [id]).first
@@ -188,7 +196,8 @@ public final class History: ObservableObject {
     }
 
     /// The text read from a picture. Empty means it was looked at and has none, so it isn't read again.
-    public func setWords(_ id: Int64, _ words: String) { store.run("UPDATE clips SET words = ? WHERE id = ? AND kind = 1", [words, id]) }
+    @discardableResult
+    public func setWords(_ id: Int64, _ words: String) -> Bool { store.change("UPDATE clips SET words = ? WHERE id = ? AND kind = 1", [words, id]) }
     /// Pictures nobody has read yet, newest first.
     public func unread(_ n: Int) -> [Int64] {
         var ids: [Int64] = []
@@ -204,7 +213,6 @@ public final class History: ObservableObject {
     private var nextSecret: Int64 = -1
     /// The most recently recorded copy.
     public private(set) var latest: Int64?
-    public func isSecret(_ id: Int64?) -> Bool { id.map { i in secrets.contains { $0.id == i } } ?? false }
 
     private func addSecret(_ text: String, _ app: String?) {
         secrets.removeAll { $0.text == text }
@@ -222,8 +230,6 @@ public final class History: ObservableObject {
 
     /// A small version of a picture.
     public func thumb(_ id: Int64) -> Data? { var d: Data?; store.run("SELECT thumb FROM clips WHERE id = ?", [id]) { d = Store.data($0, 0) }; return d }
-    public var current: Clip? { clip(at: position) }
-    public func recent(_ n: Int) -> [Clip] { list("SELECT \(Self.columns) FROM clips ORDER BY ord DESC LIMIT ?", [n]) }
 
     /// Pinned copies, then the newest, that contain every word of `query`, in their text, page title or picture. Formatting is left out.
     public func search(_ query: String, limit: Int = 200, pinsFirst: Bool = true) -> [Clip] {
@@ -298,30 +304,25 @@ public final class History: ObservableObject {
         var same: Int64?
         if let d = c.image { store.run("SELECT id FROM clips WHERE kind = 1 AND length(data) = ? AND data = ? LIMIT 1", [d.count, d]) { same = Store.id($0) } }
         else {
-            let files = try? c.fileURLs.map { try PropertyListEncoder().encode($0) }
-            store.run("SELECT id FROM clips WHERE text = ? AND kind = ? AND name IS NULL AND files IS ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue, files]) { same = Store.id($0) }
+            store.run("SELECT id FROM clips WHERE text = ? AND kind = ? AND name IS NULL AND files IS ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue, c.encodedFiles]) { same = Store.id($0) }
         }
         if let same {
-            let i = index(of: same)
             guard store.change("UPDATE clips SET html = ?, rtf = ?, at = ?, app = ?, sensitive = ?, ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?",
                                [pack(c.html), pack(c.rtf), Date().timeIntervalSince1970, c.app, c.sensitive ? 1 : 0, same]) else { return false }
             latest = same
-            if options.newestFirst || i == position { position = 0 } else if i > position { position += 1 }
             return true
         }
         guard insert(c, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date()) else { return false }
         latest = store.insertedID
-        position = options.newestFirst ? 0 : position + 1
-        trim(); clamp()
+        trim()
         return true
     }
 
     private func pack(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).compressed(using: .lzfse) as Data } }
     private func insert(_ c: Clip, _ ord: String, _ date: Date?, snippet: String? = nil) -> Bool {
         let pin = snippet == nil ? "NULL" : Self.nextPin
-        let files = try? c.fileURLs.map { try PropertyListEncoder().encode($0) }
         guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data, files, sensitive, name, pin) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \(pin))",
-                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image, files, c.sensitive ? 1 : 0, snippet]) else { return false }
+                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image, c.encodedFiles, c.sensitive ? 1 : 0, snippet]) else { return false }
         count += 1
         return true
     }
@@ -333,9 +334,6 @@ public final class History: ObservableObject {
         guard store.exec("COMMIT") else { store.exec("ROLLBACK"); count = before; return false }
         return true
     }
-
-    /// For the speed checks.
-    public func seed(_ clips: [Clip]) { _ = append(clips) }
 
     private func trim() {
         guard options.limit > 0, unpinned > options.limit else { return }
@@ -375,31 +373,16 @@ public final class History: ObservableObject {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty, !text.isEmpty, insert(Clip(text: text), "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date(), snippet: n) else { return nil }
         latest = store.insertedID
-        position = options.newestFirst ? 0 : min(position + 1, count - 1)
         return latest
     }
 
-    private func recount() { count = store.number("SELECT count(*) FROM clips"); clamp() }
-
-    // MARK: Moving about
-
-    public func step(_ n: Int) {
-        guard count > 0 else { return }
-        let p = position + n
-        if abs(n) == 1 && options.wraps { position = (p + count) % count } else { position = p; clamp() }
-    }
-    public func go(to p: Int) { position = p; clamp() }
-    public func go(toID id: Int64) { if number(id) > 0 { go(to: index(of: id)) } }
-    private func number(_ id: Int64) -> Int { store.number("SELECT count(*) FROM clips WHERE id = ?", [id]) }
-    private func clamp() { position = max(0, min(position, count - 1)) }
-    private func index(of id: Int64) -> Int { store.number("SELECT count(*) FROM clips WHERE ord > (SELECT ord FROM clips WHERE id = ?)", [id]) }
+    private func recount() { count = store.number("SELECT count(*) FROM clips") }
 
     @discardableResult public func delete(_ id: Int64) -> Bool {
         if id < 0 { secrets.removeAll { $0.id == id }; removed?(id); return true }
-        let i = index(of: id)
         guard store.change("DELETE FROM clips WHERE id = ?", [id]) else { return false }
-        if position > 0 && position >= i { position -= 1 }
-        recount()
+        if lastUsed == id { lastUsed = nil }
+        count -= 1
         removed?(id)
         return true
     }
@@ -407,21 +390,18 @@ public final class History: ObservableObject {
     @discardableResult public func clear(pinnedToo: Bool = false) -> Bool {
         guard store.run("DELETE FROM clips" + (pinnedToo ? "" : " WHERE pin IS NULL")) else { return false }
         secrets = []
+        if let id = lastUsed, !contains(id) { lastUsed = nil }
         store.exec("VACUUM")
         recount()
         return true
     }
 
-    /// Call after a clip has been used.
+    /// Panels locate this ID in their own ordering, falling back to their first row.
     public func used(_ id: Int64) {
-        if options.moveUsedToTop, number(id) > 0 { raise(id) }
-    }
-    private func raise(_ id: Int64) {
-        let i = index(of: id)
-        guard i > 0 else { return }
-        guard store.change("UPDATE clips SET ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?", [id]) else { return }
-        position = i == position ? 0 : i > position ? position + 1 : position
-        clamp()
+        if options.moveUsedToTop, id > 0 {
+            guard store.change("UPDATE clips SET ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?", [id]) else { return }
+        }
+        lastUsed = id
     }
 
     // MARK: Disk

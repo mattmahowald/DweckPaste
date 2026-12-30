@@ -77,7 +77,8 @@ public enum RTFOut {
         let look: Look
         let native: Bool
         var body = ""
-        var lists: [(ordered: [Bool], starts: [Int])] = []
+        enum Level: Equatable { case bullet, numbered(Int) }
+        var lists: [[Level?]] = []
         static let step = 360
 
         init(look: Look, native: Bool) { self.look = look; self.native = native }
@@ -120,13 +121,13 @@ public enum RTFOut {
             [(2, 0xF0B7, "\\'b7"), (3, 0x6F, "o"), (4, 0xF0A7, "\\'a7")][level % 3]
         }
 
-        static func definition(_ id: Int, _ l: (ordered: [Bool], starts: [Int])) -> String {
+        static func definition(_ id: Int, _ levels: [Level?]) -> String {
             var s = "{\\list\\listtemplateid\(id)\\listhybrid"
             for lv in 0..<9 {
                 let pos = "\\fi-\(step)\\li\(step * 2 * (lv + 1) - step * lv)\\lin\(step * 2 * (lv + 1) - step * lv)"
-                if l.ordered[lv] {
+                if case .numbered(let start)? = levels[lv] {
                     let kind = [0, 4, 2][lv % 3]            // 1. a. i.
-                    s += "{\\listlevel\\levelnfc\(kind)\\levelnfcn\(kind)\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat\(l.starts[lv])\\levelspace0\\levelindent0"
+                    s += "{\\listlevel\\levelnfc\(kind)\\levelnfcn\(kind)\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat\(start)\\levelspace0\\levelindent0"
                     s += "{\\leveltext\\'02\\'0\(lv).;}{\\levelnumbers\\'01;}\(pos)}"
                 } else {
                     let b = bullet(lv)
@@ -168,7 +169,7 @@ public enum RTFOut {
                     para("\\li\(indent)\\sa160\\cbpat2", runs([Run(s, code: true)]))
                 case .quote(let bs): emit(bs, indent: indent + 480)
                 case .list(let o, let s, let items):
-                    lists.append((ordered: Array(repeating: false, count: 9), starts: Array(repeating: 1, count: 9)))
+                    lists.append(Array(repeating: nil, count: 9))
                     list(o, s, items, level: 0, id: lists.count, base: indent)
                 case .table(let rows, let header): table(rows, header)
                 }
@@ -177,8 +178,7 @@ public enum RTFOut {
 
         private mutating func list(_ ordered: Bool, _ start: Int, _ items: [ListItem], level: Int, id: Int, base: Int) {
             let lv = min(level, 8)
-            lists[id - 1].ordered[lv] = ordered
-            lists[id - 1].starts[lv] = start
+            if !items.isEmpty { lists[id - 1][lv] = ordered ? .numbered(start) : .bullet }
             let li = base + Self.step * (lv + 2)
             for (n, it) in items.enumerated() {
                 var bs = itemBlocks(it)[...]
@@ -193,16 +193,14 @@ public enum RTFOut {
                     if case .list(let o, let s, let sub) = b {
                         // One Word list has one numbering style per level, so a clash starts a new list.
                         let deeper = min(lv + 1, 8)
-                        if used(id, deeper) && (lists[id - 1].ordered[deeper] != o || (o && lists[id - 1].starts[deeper] != s)) {
-                            lists.append((ordered: Array(repeating: false, count: 9), starts: Array(repeating: 1, count: 9)))
+                        if let existing = lists[id - 1][deeper], existing != (o ? .numbered(s) : .bullet) {
+                            lists.append(Array(repeating: nil, count: 9))
                             list(o, s, sub, level: level + 1, id: lists.count, base: base)
                         } else { list(o, s, sub, level: level + 1, id: id, base: base) }
                     } else { emit([b], indent: li, tight: true) }
                 }
             }
         }
-
-        private func used(_ id: Int, _ lv: Int) -> Bool { body.contains("\\ls\(id)\\ilvl\(lv) ") }
 
         static func number(_ n: Int, _ level: Int) -> String {
             switch level % 3 {

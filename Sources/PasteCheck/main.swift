@@ -235,7 +235,11 @@ for type in ["PasswordPboardType", "org.nspasteboard.ConcealedType", "com.agileb
 
 // History
 let hf = FileManager.default.temporaryDirectory.appendingPathComponent("dweck-\(getpid())/history.db")
-extension History { var clips: [Clip] { recent(1_000_000) } }
+extension History {
+    var clips: [Clip] {
+        search("", limit: count + 1, pinsFirst: false).filter { !$0.secret }.compactMap { clip(id: $0.id) }
+    }
+}
 let h = History(file: hf)
 func texts() -> String { h.clips.map(\.text).joined(separator: ",") }
 for s in ["a", "b", "c"] { put([.string: s]); h.record(pb) }
@@ -251,13 +255,11 @@ h.options.passwords = .always; h.options.allowBlank = true
 put([.string: "pw", .init("org.nspasteboard.ConcealedType"): ""]); yes("option keeps password", h.record(pb))
 put([.string: " "]); yes("option keeps blank", h.record(pb))
 h.delete(h.clips[0].id); h.delete(h.clips[0].id); check("delete", texts(), "c,b,a")
-h.step(-1); check("stops at top", "\(h.position)", "0")
-h.step(10); check("stops at end", "\(h.position)", "2")
-h.options.wraps = true; h.step(1); check("wraps down", "\(h.position)", "0"); h.step(-1); check("wraps up", "\(h.position)", "2")
 h.used(h.clips[2].id); check("no move by default", texts(), "c,b,a")
-h.options.moveUsedToTop = true; h.used(h.clips[2].id); yes("used moves to top", texts() == "a,c,b" && h.position == 0)
-h.options.newestFirst = false; h.go(to: 1); h.add(Clip(text: "n")); check("stays on last used", h.current!.text, "c")
-h.go(to: 3); h.delete(h.clips[3].id); check("delete last", h.current!.text, "c")
+h.options.moveUsedToTop = true; h.used(h.clips[2].id); yes("used moves to top", texts() == "a,c,b" && h.lastUsed == h.clips[0].id)
+h.options.moveUsedToTop = false; h.used(h.clips[1].id); h.add(Clip(text: "n"))
+yes("keeps the selected ID after a new copy", h.lastUsed == h.clips[2].id)
+h.delete(h.clips[3].id); yes("delete last keeps selection", h.lastUsed == h.clips.last?.id)
 check("saved", History(file: hf).clips.map(\.text).joined(separator: ","), "n,a,c")
 check("private file", "\((try! FileManager.default.attributesOfItem(atPath: hf.path)[.posixPermissions] as! NSNumber).intValue)", "\(0o600)")
 let jf = hf.deletingLastPathComponent().appendingPathComponent("jc")
@@ -268,13 +270,13 @@ check("no limit", "\(h.clips.count)", "125"); h.options.limit = 12; check("lower
 check("newest kept", h.clips[0].text, "119")
 h.options.save = false; check("history survives turning saving off", "\(h.clips.count)", "12"); yes("turning saving off erases the file", !FileManager.default.fileExists(atPath: hf.path))
 h.options.save = true; check("and on again", "\(History(file: hf).count)", "12")
-h.clear(); yes("clear", h.clips.isEmpty && h.current == nil); h.step(1); h.delete(999)
+h.clear(); yes("clear", h.clips.isEmpty && h.lastUsed == nil); h.delete(999)
 check("title", Clip(text: "\n  " + String(repeating: "y", count: 50) + "\nz").title, String(repeating: "y", count: 40) + "…")
 
 // Formatting, search, upgrade, damage
 h.add(Clip(text: "50% off_now \\ Zoë\nline", html: Data("<b>x</b>".utf8), rtf: Data("{\\rtf1}".utf8)))
 h.add(Clip(text: "other line")); h.add(Clip(text: "it's \"quoted\"; DROP TABLE clips"))
-yes("formatting round trip", h.clip(at: 2)!.html == Data("<b>x</b>".utf8) && h.clip(at: 2)!.rtf != nil)
+yes("formatting round trip", h.clips[2].html == Data("<b>x</b>".utf8) && h.clips[2].rtf != nil)
 func found(_ q: String) -> Int { h.search(q).count }
 check("search", [found("LINE"), found("line off"), found("50%"), found("%"), found("_"), found("\\"), found("Zoë"), found("quoted\";"), found("zzz"), found("")].map(String.init).joined(separator: ","), "2,1,1,1,1,1,1,1,0,3")
 let dir = hf.deletingLastPathComponent(), f2 = dir.appendingPathComponent("up/history.db"), f2old = dir.appendingPathComponent("up/history.plist")
@@ -282,7 +284,7 @@ try! FileManager.default.createDirectory(at: dir.appendingPathComponent("up"), w
 try! PropertyListSerialization.data(fromPropertyList: [["text": "new", "html": Data("<i>n</i>".utf8)], ["text": "mid"], ["text": "old"]] as [[String: Any]], format: .binary, options: 0).write(to: f2old)
 var up: History? = History(file: f2)
 check("0.1.0 history carried over", up!.clips.map(\.text).joined(separator: ","), "new,mid,old")
-yes("with formatting, old file gone", up!.clip(at: 0)!.html == Data("<i>n</i>".utf8) && !FileManager.default.fileExists(atPath: f2old.path))
+yes("with formatting, old file gone", up!.clips[0].html == Data("<i>n</i>".utf8) && !FileManager.default.fileExists(atPath: f2old.path))
 up = nil; check("still there next time", "\(History(file: f2).count)", "3")
 try! Data("not a database, just some text that is long enough to be read".utf8).write(to: f2)
 up = History(file: f2); up!.add(Clip(text: "ok")); up = nil
@@ -306,7 +308,7 @@ do {
     sql("BEGIN EXCLUSIVE")
     let blocked = History(file: file)
     sql("ROLLBACK")
-    yes("busy history does not replace the file", blocked.bytes == nil && History(file: file).current?.text == "before")
+    yes("busy history does not replace the file", blocked.bytes == nil && History(file: file).clips.first?.text == "before")
     yes("busy history preserves earlier recovery files", (try? String(contentsOf: damaged)) == "previous recovery")
     sqlite3_close(db)
     let disk = History(file: file)
@@ -333,18 +335,19 @@ do {
     func write(_ d: [(NSPasteboard.PasteboardType, Data)]) { let i = NSPasteboardItem(); for (t, v) in d { i.setData(v, forType: t) }; pb.clearContents(); pb.writeObjects([i]) }
     let red = png(900, .red), blue = png(901, .blue)
     write([(.png, red)]); yes("picture kept", m.record(pb, app: "com.apple.Preview"))
-    let c = m.clip(at: 0)!, whole = m.clip(id: c.id)!
+    let c = m.clips[0], whole = m.clip(id: c.id)!
     check("picture card", "\(c.kind) \(c.text) \(c.app ?? "-")", "image Picture 900 × 600 com.apple.Preview")
+    yes("queued pictures omit image data", m.listed([c.id]).first?.image == nil)
     yes("picture intact, small version made", whole.image == red && NSBitmapImageRep(data: m.thumb(c.id)!)!.pixelsWide == 480)
-    write([(.tiff, NSBitmapImageRep(data: blue)!.tiffRepresentation!)]); yes("tiff kept", m.record(pb) && m.clip(at: 0)!.text == "Picture 901 × 600")
+    write([(.tiff, NSBitmapImageRep(data: blue)!.tiffRepresentation!)]); yes("tiff kept", m.record(pb) && m.clips[0].text == "Picture 901 × 600")
     write([(.png, red)]); m.record(pb); check("same picture moves up", m.clips.map(\.text).joined(separator: ","), "Picture 900 × 600,Picture 901 × 600")
-    write([(.png, blue), (.string, Data("https://a.b/c.png".utf8))]); m.record(pb); yes("browser picture is a picture", m.clip(at: 0)!.kind == .image)
-    write([(.png, blue), (.string, Data("cell text".utf8))]); m.record(pb); yes("text with a picture stays text", m.clip(at: 0)!.kind == .text)
+    write([(.png, blue), (.string, Data("https://a.b/c.png".utf8))]); m.record(pb); yes("browser picture is a picture", m.clips[0].kind == .image)
+    write([(.png, blue), (.string, Data("cell text".utf8))]); m.record(pb); yes("text with a picture stays text", m.clips[0].kind == .text)
     write([(.png, red), (.init("org.nspasteboard.ConcealedType"), Data())]); yes("secret picture not kept", !m.record(pb))
     write([(.png, Data("junk".utf8))]); yes("broken picture not kept", !m.record(pb))
     let folder = URL(fileURLWithPath: "/Users/x/My Folder", isDirectory: true), doc = URL(fileURLWithPath: "/Users/x/a b.txt")
     pb.clearContents(); pb.writeObjects([doc as NSURL, folder as NSURL]); m.record(pb)
-    let fc = m.clip(at: 0)!
+    let fc = m.clips[0]
     check("files", "\(fc.kind) \(fc.title)", "files a b.txt and 1 more")
     yes("file places survive", fc.files.map(\.path) == [doc.path, folder.path] && fc.files[1].hasDirectoryPath && !fc.files[0].hasDirectoryPath)
     let wm = Watcher(pb, front: "word") { _ in .word }
@@ -371,7 +374,7 @@ do {
     m.clear(); check("clear spares pins", order(), "three,one"); m.pin(three, false); check("unpin", order(), "one,three")
     m.add(Clip(text: "x")); m.add(Clip(text: "three")); check("old copy moves up", m.clips.map(\.text).joined(separator: ","), "three,x,one")
     m.clear(pinnedToo: true); check("clear everything", "\(m.count)", "0")
-    m.add(Clip(text: String(repeating: "é", count: 5000))); yes("lists are shortened, items aren't", m.search("")[0].text.count == 1500 && m.search("")[0].length == 5000 && m.clip(at: 0)!.text.count == 5000)
+    m.add(Clip(text: String(repeating: "é", count: 5000))); yes("lists are shortened, items aren't", m.search("")[0].text.count == 1500 && m.search("")[0].length == 5000 && m.clips[0].text.count == 5000)
 }
 // Passwords
 do {
@@ -382,13 +385,13 @@ do {
     Thread.sleep(forTimeInterval: 0.01); p.add(Clip(text: "after"))
     check("listed by time, by name only", names(), "after,Password,before")
     yes("text not in lists", p.search("").allSatisfy { !$0.text.contains("hunter2") } && p.search("hunter2").isEmpty && p.search("passw").count == 1)
-    yes("but there when chosen", p.clip(id: id)?.text == "hunter2-UNIQUE" && p.isSecret(id) && p.count == 2)
+    yes("but there when chosen", p.clip(id: id)?.text == "hunter2-UNIQUE" && p.clip(id: id)?.secret == true && p.count == 2)
     yes("never on disk", !["", "-journal", "-wal"].contains { (try? Data(contentsOf: URL(fileURLWithPath: f.path + $0)))?.range(of: Data("hunter2".utf8)) != nil })
     let wp = Watcher(pb, front: "word") { _ in .word }
     wp.place(p.clip(id: id)!); yes("goes back marked as a password", pb.string(forType: .string) == "hunter2-UNIQUE" && pb.types!.contains(.init("org.nspasteboard.ConcealedType")))
     let n = wp.generation; wp.forget(ifUnchangedSince: n - 1); yes("newer copy is left alone", pb.string(forType: .string) != nil)
-    wp.forget(ifUnchangedSince: n); p.delete(id); yes("gone after use", pb.string(forType: .string) == nil && names() == "after,before" && !p.isSecret(id))
-    put([.string: "plainpw"]); p.record(pb, secret: true); yes("password app without a mark", p.isSecret(p.latest))
+    wp.forget(ifUnchangedSince: n); p.delete(id); yes("gone after use", pb.string(forType: .string) == nil && names() == "after,before" && p.clip(id: id) == nil)
+    put([.string: "plainpw"]); p.record(pb, secret: true); yes("password app without a mark", p.clip(id: p.latest!)?.secret == true)
     yes("not old enough", p.expireSecrets(olderThan: 60).isEmpty); check("expires", "\(p.expireSecrets(olderThan: -1).count) \(names())", "1 after,before")
     put([.string: "first", .init("org.nspasteboard.ConcealedType"): ""]); p.record(pb); let first = p.latest!
     put([.string: "second", .init("org.nspasteboard.ConcealedType"): ""]); p.record(pb)
@@ -439,9 +442,10 @@ do {
 
     let f = dir.appendingPathComponent("words.db"); var o: History? = History(file: f)
     o!.add(Clip(text: "an invoice in words")); o!.add(Clip(image: shot)!); o!.add(Clip(image: page([]))!)
-    let blank = o!.clip(at: 0)!.id, id = o!.clip(at: 1)!.id
+    let blank = o!.clips[0].id, id = o!.clips[1].id
     yes("not found before it is read", o!.search("quarterly").isEmpty && o!.clip(id: id)!.words == nil)
     check("unread pictures, newest first", "\(o!.unread(9))", "\([blank, id])")
+    yes("missing picture fails cleanly", !o!.setWords(99999, "missing"))
     o!.setWords(id, read); o!.setWords(blank, "")
     let hit = o!.search("thursday QUARTERLY")
     yes("found by its words", hit.count == 1 && hit[0].id == id && hit[0].kind == .image && o!.search("invoice").count == 2 && o!.search("4471 zzz").isEmpty)
@@ -449,7 +453,7 @@ do {
     yes("nothing is read twice", o!.unread(9).isEmpty && o!.clip(id: blank)!.words == "")
     o = nil; o = History(file: f)
     yes("words are saved with the history", o!.search("quarterly").first?.id == id && o!.clip(id: id)!.words == read && o!.clip(id: id)!.image == shot && o!.unread(9).isEmpty)
-    let again = Clip(image: shot)!; o!.add(again); yes("copying it again keeps its words", o!.count == 3 && o!.clip(at: 0)!.words == read)
+    let again = Clip(image: shot)!; o!.add(again); yes("copying it again keeps its words", o!.count == 3 && o!.clips[0].words == read)
     let wt = Watcher(pb, front: "word") { _ in .word }
     wt.place(Clip(text: o!.clip(id: id)!.words!), plain: true); check("its text goes out as plain text", pb.string(forType: .string) ?? "", read)
 }
@@ -460,8 +464,8 @@ do {
     sqlite3_exec(db, "CREATE TABLE clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB); CREATE UNIQUE INDEX clips_ord ON clips(ord); INSERT INTO clips(ord, at, text) VALUES (1, 5, 'old'), (2, 6, 'newer')", nil, nil, nil)
     sqlite3_close(db)
     let o = History(file: f); o.add(Clip(text: "z"))
-    yes("0.1.2 history carried over", o.search("").map(\.text) == ["z", "newer", "old"] && o.clip(at: 2)!.kind == .text && o.clip(at: 2)!.date == Date(timeIntervalSince1970: 5))
-    yes("and gains what later versions add", o.clip(at: 2)!.words == nil && o.search("old").count == 1 && o.unread(9).isEmpty)
+    yes("0.1.2 history carried over", o.search("").map(\.text) == ["z", "newer", "old"] && o.clips[2].kind == .text && o.clips[2].date == Date(timeIntervalSince1970: 5))
+    yes("and gains what later versions add", o.clips[2].words == nil && o.search("old").count == 1 && o.unread(9).isEmpty)
     sqlite3_open(f.path, &db)
     yes("0.1.2 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, html, rtf) VALUES (9, 1, 'q', NULL, NULL)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
 }
@@ -521,21 +525,50 @@ do {
     yes("0.1.5 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, pin) VALUES (9, 1, 'q', 3)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
 }
 
+// The renderer must restart a list only for a conflicting style at a level already emitted.
+do {
+    let mixed = Markdown.parse("- A\n  - item\n- B\n  3. three\n- C\n  - another")
+    let rtf = RTFOut.render(mixed, look: Look())
+    yes("conflicting nested list starts a new definition", rtf.contains("\\ls2\\ilvl1 ") && rtf.contains("\\levelstartat3") && !rtf.contains("\\ls3"))
+    let many = Markdown.parse(String(repeating: "- Outer\n  - Inner\n\nParagraph\n\n", count: 800))
+    let start = Date()
+    let out = RTFOut.render(many, look: Look(), native: true)
+    let duration = Date().timeIntervalSince(start)
+    print(String(format: "800 nested lists: %.1f ms", duration * 1000))
+    yes("many independent lists render quickly", out.contains("\\ls800\\ilvl1 ") && duration < 1)
+}
+do {
+    let h = History(file: nil)
+    let original = "a\u{0}b🧪"
+    h.add(Clip(text: original))
+    yes("embedded NUL and UTF-8 survive storage", h.clip(id: h.latest!)?.text == original)
+}
+
 // Speed with 100,000 copies
 do {
     let f = dir.appendingPathComponent("big.db"), n = 100_000
-    let big = History(file: f), filler = String(repeating: "lorem ipsum dolor ", count: 15)
+    _ = History(file: f)
+    var db: OpaquePointer?
+    sqlite3_open(f.path, &db)
+    let filler = String(repeating: "lorem ipsum dolor ", count: 15)
     func ms(_ name: String, _ limit: Double, _ work: () -> Void) {
         let t = Date(); work(); let d = Date().timeIntervalSince(t) * 1000
         print(String(format: "  %@: %.1f ms", name, d)); yes("\(name) is quick", d < limit)
     }
-    big.seed((0..<n).map { Clip(text: "Copy number \($0) " + filler) })
+    let fixture = """
+        WITH RECURSIVE copies(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM copies WHERE i+1 < \(n))
+        INSERT INTO clips(ord, text) SELECT -i, 'Copy number ' || i || ' \(filler)' FROM copies
+        """
+    yes("populate speed fixture", sqlite3_exec(db, fixture, nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(db)
+    let big = History(file: f)
     check("holds 100,000", "\(big.count)", "\(n)")
     let html = Data(String(repeating: "<p>hello <b>world</b></p>", count: 400).utf8)
     ms("new copy", 60) { big.add(Clip(text: "newest", html: html)) }
-    ms("menu", 30) { _ = big.recent(10) }
-    ms("middle item", 60) { _ = big.clip(at: n / 2) }
-    ms("oldest item", 30) { _ = big.clip(at: n) }
+    big.pin(1, true)
+    ms("menu", 30) { yes("menu includes pinned copies", big.search("", limit: 10).first?.id == 1) }
+    ms("middle item", 60) { _ = big.clip(id: Int64(n / 2)) }
+    ms("oldest item", 30) { _ = big.clip(id: Int64(n)) }
     ms("search, one match", 400) { if big.search("number 99999").count != 1 { failed += 1 } }
     ms("search, none", 400) { _ = big.search("nowhere") }
     ms("open", 200) { _ = History(file: f).count }
@@ -558,10 +591,10 @@ do {
     s.add(1); yes("nothing waits before it is started", s.ids.isEmpty && !s.active)
     s.start(); for i in [3, 1, 2, 1] as [Int64] { s.add(i) }
     check("oldest first, each once", "\(s.ids)", "[3, 1, 2]")
-    s.remove(3); check("then the next", "\(s.next!) \(s.active)", "1 true")
+    s.remove(3); check("then the next", "\(s.ids.first!) \(s.active)", "1 true")
     s.remove(2); s.remove(9); check("one taken out of turn leaves the rest in order", "\(s.ids)", "[1]")
-    s.add(7); s.remove(1); check("a copy made meanwhile joins the end", "\(s.next!)", "7")
-    s.remove(7); yes("the last one ends it", !s.active && s.next == nil)
+    s.add(7); s.remove(1); check("a copy made meanwhile joins the end", "\(s.ids.first!)", "7")
+    s.remove(7); yes("the last one ends it", !s.active && s.ids.first == nil)
     s.add(8); yes("and nothing more is collected", s.ids.isEmpty)
     s.start(); s.add(4); s.stop(); yes("stopping empties it", s.ids.isEmpty && !s.active)
 
@@ -702,18 +735,18 @@ cw.place(kept, plain: true); check("plain paste is exact", ctext(), kept.text)
 var pw = Clip(text: "pw\u{A0}3"); pw.secret = true; cw.place(pw); check("remembered password untouched", ctext(), "pw\u{A0}3")
 kept.app = "com.apple.Passwords"; cw.place(kept); check("so is anything from a password app", ctext(), kept.text)
 let ch = History(file: nil); cw.activated("chat"); cput([.string: dirty]); cw.noticeCopy(); ch.record(cpb); cw.activated("terminal")
-yes("history keeps what was copied, and skips the tidied version", ctext() != dirty && !ch.record(cpb) && ch.recent(9).map(\.text) == [dirty])
+yes("history keeps what was copied, and skips the tidied version", ctext() != dirty && !ch.record(cpb) && ch.clips.map(\.text) == [dirty])
 cpb.releaseGlobally()
 
 // Editing an item
 ch.add(Clip(text: "- a\n- b", html: Data("<ul><li>a</li><li>b</li></ul>".utf8), rtf: Data("{\\rtf1}".utf8))); let edited = ch.latest!
 yes("unchanged text keeps its formatting", ch.setText(edited, "- a\n- b") && ch.clip(id: edited)?.html != nil)
 yes("edited text replaces it, without the old formatting", ch.setText(edited, "- a\n- c") && ch.clip(id: edited)?.text == "- a\n- c" && ch.clip(id: edited)?.html == nil && ch.clip(id: edited)?.rtf == nil)
-yes("stays where it was", ch.recent(9).map(\.text) == ["- a\n- c", dirty] && ch.search("c").first?.id == edited)
+yes("stays where it was", ch.clips.map(\.text) == ["- a\n- c", dirty] && ch.search("c").first?.id == edited)
 yes("blank edit refused", !ch.setText(edited, "") && ch.clip(id: edited)?.text == "- a\n- c")
 ch.add(Clip(files: [URL(fileURLWithPath: "/tmp/a.txt")])); yes("files can't be edited", !ch.setText(ch.latest!, "x") && ch.clip(id: ch.latest!)?.text == "/tmp/a.txt")
 ch.options.passwords = .once; cput([.string: "pw", .init("org.nspasteboard.ConcealedType"): ""]); ch.record(cpb)
-yes("passwords can't be edited", ch.isSecret(ch.latest) && !ch.setText(ch.latest!, "x") && ch.clip(id: ch.latest!)?.text == "pw")
+yes("passwords can't be edited", ch.clip(id: ch.latest!)?.secret == true && !ch.setText(ch.latest!, "x") && ch.clip(id: ch.latest!)?.text == "pw")
 cpb.releaseGlobally()
 
 // Never hang or crash on broken input

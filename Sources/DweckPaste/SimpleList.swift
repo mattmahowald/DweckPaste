@@ -18,6 +18,8 @@ final class SimpleList: NSPanel {
     private var claimed: [HotKey?] = []
     private(set) var holding = false
     private var moved = false
+    private var current: Int64?
+    private var queue: [Int64]?
     static let delay = 0.2      // long enough that ordinary pasting never flashes the list
 
     init(history: History) {
@@ -36,7 +38,7 @@ final class SimpleList: NSPanel {
     func pressed(_ s: Shortcut, current: Int64?, queue: [Int64]? = nil) {
         if holding { step(1); return }
         shortcut = s; holding = true; moved = false; since = Date()
-        model.open(at: current, only: queue)
+        self.current = current; self.queue = queue
         claimed = [Held.claim(kVK_Escape, s) { [weak self] in self?.escape() }, Held.claim(kVK_ANSI_F, s) { [weak self] in self?.search() }]
         timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in self?.watch() }
         RunLoop.main.add(timer!, forMode: .common)
@@ -50,8 +52,9 @@ final class SimpleList: NSPanel {
         else if !isVisible, Date().timeIntervalSince(since) > Self.delay { show() }
     }
 
-    private func show() {
+    func show() {
         guard !isVisible else { return }
+        model.open(at: queue?.first ?? current, only: queue)
         let area = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         let h = CGFloat(min(max(model.clips.count, 1), 10)) * SimpleView.row + 16 + (model.only == nil ? 0 : SimpleView.caption)
         setFrame(NSRect(x: area.midX - 210, y: area.midY - h / 2, width: 420, height: h), display: false)
@@ -62,7 +65,7 @@ final class SimpleList: NSPanel {
         makeKeyAndOrderFront(nil); announce()
     }
     func search() {
-        guard holding || isVisible, !model.searching, model.only == nil else { return }
+        guard holding || isVisible, !model.searching, queue == nil else { return }
         show(); moved = true
         setFrame(NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height + SimpleView.field), display: true)
         model.searching = true
@@ -76,7 +79,7 @@ final class SimpleList: NSPanel {
     }
 
     private func stop() { timer?.invalidate(); timer = nil; claimed = []; holding = false }
-    func cancel() { stop(); model.searching = false; if isVisible { orderOut(nil) } }
+    func cancel() { stop(); queue = nil; model.searching = false; if isVisible { orderOut(nil) } }
     private func escape() { cancel(); escaped?() }
     func finish() {
         guard holding || model.searching else { return }

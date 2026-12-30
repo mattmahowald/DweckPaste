@@ -64,6 +64,17 @@ enum SelfTest {
             add(Clip(text: "sample one"), "com.microsoft.Word", 0); add(Clip(text: "sample two"), "com.tinyspeck.slackmacgap", 0)
             let start = h.count
 
+            m.open()
+            m.move(-1); check("stops at top", m.selected == 0)
+            m.move(100); check("stops at end", m.selected == m.clips.count - 1)
+            h.options.wraps = true
+            m.move(1); check("wraps down", m.selected == 0)
+            m.move(-1); check("wraps up", m.selected == m.clips.count - 1)
+            h.options.wraps = false; h.options.newestFirst = false
+            let selectedID = m.clips[2].id
+            h.used(selectedID); m.open()
+            check("reopens at the last selected ID", m.clip?.id == selectedID)
+            h.options.newestFirst = true
             check("both shortcuts registered", app.hotKeys.count == 2)
             hot(); check("shortcut opens the bar", b.isVisible && b.holding && m.selected == 0)
             hot(); check("pressing again while held moves along", m.selected == 1)
@@ -88,17 +99,17 @@ enum SelfTest {
             key(kVK_Delete, "\u{7f}"); check("plain delete is only for the search", h.count == start + 1)
             key(kVK_Delete, "\u{7f}", .command); check("command-delete removes it", h.count == start && !m.clips.contains { $0.text == "to delete" })
             let third = m.clips[2].id; key(kVK_ANSI_3, "3", .command)
-            check("command-3 chooses the third", !b.isVisible && h.current?.id == third)
+            check("command-3 chooses the third", !b.isVisible && h.lastUsed == third)
             wait(0.5); check("using an item adds no duplicate", h.count == start)
             hot(); wait(0.3); m.query = "getting"; key(kVK_Return, "\r"); check("return after a search", !b.isVisible && pb.string(forType: .string)?.contains("getting-started") == true)
             hot(); wait(0.3); key(kVK_Escape); check("escape closes", !b.isVisible)
             d.set(Release.never.rawValue, forKey: Key.release); hot(); hot(); wait(0.3); check("keep-open setting", b.isVisible); hot(); check("shortcut closes it again", !b.isVisible)
             d.set(Release.always.rawValue, forKey: Key.release); hot(); wait(0.3); check("always-choose setting", !b.isVisible); d.removeObject(forKey: Key.release)
 
-            copy("fresh copy"); check("new copy recorded, with its app", h.clip(at: 0)?.text == "fresh copy" && h.clip(at: 0)?.app == app.watcher.front)
-            d.set([app.watcher.front ?? ""], forKey: Key.ignored); copy("from an ignored app"); check("ignored app", h.clip(at: 0)?.text == "fresh copy"); d.removeObject(forKey: Key.ignored)
-            d.set(true, forKey: Key.historyPaused); copy("while paused"); check("paused history", h.clip(at: 0)?.text == "fresh copy"); d.removeObject(forKey: Key.historyPaused)
-            app.perform(Selector(("skipOne"))); copy("skipped"); let skipped = h.clip(at: 0)?.text; copy("kept"); check("skip the next copy only", skipped == "fresh copy" && h.clip(at: 0)?.text == "kept")
+            copy("fresh copy"); check("new copy recorded, with its app", h.search("", limit: 1, pinsFirst: false).first?.text == "fresh copy" && h.search("", limit: 1, pinsFirst: false).first?.app == app.watcher.front)
+            d.set([app.watcher.front ?? ""], forKey: Key.ignored); copy("from an ignored app"); check("ignored app", h.search("", limit: 1, pinsFirst: false).first?.text == "fresh copy"); d.removeObject(forKey: Key.ignored)
+            d.set(true, forKey: Key.historyPaused); copy("while paused"); check("paused history", h.search("", limit: 1, pinsFirst: false).first?.text == "fresh copy"); d.removeObject(forKey: Key.historyPaused)
+            app.perform(Selector(("skipOne"))); copy("skipped"); let skipped = h.search("", limit: 1, pinsFirst: false).first?.text; copy("kept"); check("skip the next copy only", skipped == "fresh copy" && h.search("", limit: 1, pinsFirst: false).first?.text == "kept")
             hot(); wait(0.3); let sel = m.clip!.id; copy("while open"); check("a copy while open keeps the selection", m.clip?.id == sel && m.clips[0].text == "while open"); b.hide()
             check("menu", app.menu(options: false).items.first?.title == "while open" && app.menu(options: true).items.first?.submenu?.items.count == 4)
             let items = app.menu(options: false).items, all = items.firstIndex { $0.title == "Show All…" }!
@@ -125,11 +136,11 @@ enum SelfTest {
             let l = app.simple
             var usual = 0; let real = l.usual; l.usual = { _ in usual += 1 }
             hot(Key.simple); check("no list on a quick press", l.holding && !l.isVisible); wait(0.1); check("quick press pastes as usual", usual == 1 && !l.isVisible)
-            copy("list a"); copy("list b"); hot(Key.simple); check("starts at the current copy", l.model.clip?.text == "list b")
+            copy("list a"); copy("list b"); hot(Key.simple); check("quick press defers loading rows", l.model.clips.isEmpty)
             let before = NSWorkspace.shared.frontmostApplication?.processIdentifier
             hot(Key.simple); check("second press shows the list, one back", l.isVisible && l.model.clip?.text == "list a"); check("app stays in front", NSWorkspace.shared.frontmostApplication?.processIdentifier == before && before != getpid())
             wait(0.1); check("letting go picks it", !l.isVisible && usual == 1 && pb.string(forType: .string) == "list a")
-            hot(Key.simple); check("next time starts there", l.model.clip?.text == "list a"); wait(0.1)
+            hot(Key.simple); l.show(); check("next time starts there", l.model.clip?.text == "list a"); wait(0.1)
             hot(Key.simple); hot(Key.simple); hot(Key.simple); hot(Key.shortcut); check("adding shift goes back up", l.holding && !b.isVisible && l.model.selected == 2); wait(0.1)
             // With the keys really held, and Esc pressed where only the keyboard itself shows it.
             let before2 = usual; pb.clearContents(); pb.setString("untouched", forType: .string); wait(0.6)
@@ -182,9 +193,9 @@ enum SelfTest {
             edit(eid); type("thrown away"); ekey(kVK_Escape, "\u{1b}"); check("escape closes without saving", !e.isVisible && h.clip(id: eid)?.text == "- fourth")
             edit(eid); type("  \n"); ekey(kVK_ANSI_S, "s", .command); check("a blank edit isn't saved", e.isVisible && h.clip(id: eid)?.text == "- fourth"); ekey(kVK_ANSI_W, "w", .command)
             for (kind, n) in [(Clip.Kind.files, "files"), (.image, "pictures")] {
-                edit(h.recent(99).first { $0.kind == kind }!.id); check("no editor for \(n)", !e.isVisible && b.isVisible); b.hide()
+                edit(h.search("", limit: 99, pinsFirst: false).first { $0.kind == kind }!.id); check("no editor for \(n)", !e.isVisible && b.isVisible); b.hide()
             }
-            h.delete(eid); for t in ["on the clipboard"] { if let c = h.recent(9).first(where: { $0.text == t }) { h.delete(c.id) } }
+            h.delete(eid); for t in ["on the clipboard"] { if let c = h.search("", limit: 9, pinsFirst: false).first(where: { $0.text == t }) { h.delete(c.id) } }
 
             // Tidying, with the settings as they come. The item is chosen from the cards, as a paste would be.
             let wasUsual = app.rules.usual, own = app.rules.own; app.rules.usual = .standard; app.rules.own = [:]
@@ -273,12 +284,12 @@ enum SelfTest {
             at("- one\n- two"); at("1. three\n2. four"); check("option-S picks cards, in order", m.marked.count == 2 && m.clips.first { $0.id == m.marked[0] }?.text == "- one\n- two"); wait(0.2); shot(b.contentView!, "picked")
             key(kVK_Escape); check("escape drops the picks first", b.isVisible && m.marked.isEmpty)
             at("- one\n- two"); at("1. three\n2. four"); key(kVK_Return, "\r")
-            check("return gives them as one block", !b.isVisible && clip() == "- one\n- two\n1. three\n2. four" && h.count == before3 + 1 && h.clip(at: 0)?.text == clip())
+            check("return gives them as one block", !b.isVisible && clip() == "- one\n- two\n1. three\n2. four" && h.count == before3 + 1 && h.search("", limit: 1, pinsFirst: false).first?.text == clip())
             hot(); wait(0.3); at("1. three\n2. four"); at("- one\n- two"); key(kVK_Return, "\r", .command)
             check("command-return lines them up instead", !b.isVisible && app.stack.active && app.stack.ids.count == 2 && presses == 8)
             press(); let turn = clip(); press(); check("and they paste one at a time, in the order picked", presses == 10 && turn == "1. three\n2. four" && clip() == "- one\n- two" && !app.stack.active)
             for c in h.search("") where c.secret { h.delete(c.id) }
-            for c in h.recent(99) where c.text.hasPrefix("in order") || c.text.hasPrefix("- one") || c.text.hasPrefix("1. three") || ["copied before", "after the password"].contains(c.text) { h.delete(c.id) }
+            for c in h.search("", limit: 99, pinsFirst: false) where c.text.hasPrefix("in order") || c.text.hasPrefix("- one") || c.text.hasPrefix("1. three") || ["copied before", "after the password"].contains(c.text) { h.delete(c.id) }
             // The words in pictures
             func picture(_ words: String) -> Data {
                 let i = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in
@@ -328,8 +339,8 @@ enum SelfTest {
             b.choose?(made!.id, .normal); check("choosing a snippet puts it on the clipboard", pb.string(forType: .string) == "Thank you so much!")
             check("the menu shows the name and can start one", app.menu(options: false).items.contains { $0.title == "Thank-you note" } && app.menu(options: false).items.contains { $0.title == "New Snippet…" })
 
-            for t in ["findable pear", "other plum", "untouched", "list a", "list b", "ordinary", "newer", "fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.recent(99).first(where: { $0.text == t }) { h.delete(c.id) } }
-            h.pin(h.recent(99).first { $0.text.hasPrefix("The meeting") }!.id, true)
+            for t in ["findable pear", "other plum", "untouched", "list a", "list b", "ordinary", "newer", "fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.search("", limit: 99, pinsFirst: false).first(where: { $0.text == t }) { h.delete(c.id) } }
+            h.pin(h.search("", limit: 99, pinsFirst: false).first { $0.text.hasPrefix("The meeting") }!.id, true)
             let wide = NSSize(width: 1500, height: Bar.height)
             add(Clip(text: "https://example.org/guide"), "com.apple.Safari", 0); let link = h.latest!
             h.setPage(link, "Guide", pic.tiffRepresentation)

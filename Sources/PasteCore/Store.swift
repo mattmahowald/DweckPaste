@@ -61,7 +61,7 @@ final class Store {
             case let v as Int: sqlite3_bind_int64(s, n, Int64(v))
             case let v as Int64: sqlite3_bind_int64(s, n, v)
             case let v as Double: sqlite3_bind_double(s, n, v)
-            case let v as String: let u = Array(v.utf8); sqlite3_bind_text(s, n, u.isEmpty ? "" : String(decoding: u, as: UTF8.self), Int32(u.count), Self.copy)
+            case let v as String: sqlite3_bind_text(s, n, v, Int32(v.utf8.count), Self.copy)
             case let v as Data: _ = v.withUnsafeBytes { sqlite3_bind_blob(s, n, $0.baseAddress, Int32(v.count), Self.copy) }
             default: sqlite3_bind_null(s, n)
             }

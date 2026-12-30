@@ -178,8 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if simple.model.searching { simple.pasteIntoSearch(from: pb); return }
         if editor.isKeyWindow { editor.pasteIntoSearch(from: pb); return }
         watcher.noticeCopy()
-        let queue = waiting()
-        simple.pressed(s, current: queue.first ?? watcher.current ?? history.current?.id, queue: queue.isEmpty ? nil : queue)
+        simple.pressed(s, current: watcher.current ?? history.lastUsed, queue: stack.ids.isEmpty ? nil : stack.ids)
     }
 
     // MARK: Pasting in order
@@ -187,14 +186,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The copies still waiting, without any that have left the history since.
     private func waiting() -> [Int64] {
         let was = stack
-        for id in stack.ids where history.clip(id: id) == nil { stack.remove(id) }
+        for id in stack.ids where !history.contains(id) { stack.remove(id) }
         if stack != was { stackChanged() }
         return stack.ids
     }
 
     /// What a quick press pastes: the next copy waiting its turn, or else whatever is on the clipboard.
     private func pasteUsual(after delay: Double) {
-        if let id = waiting().first { use(id, paste: true, after: delay) } else { pressPaste(after: delay) }
+        while let id = stack.ids.first {
+            if history.contains(id) { use(id, paste: true, after: delay); return }
+            stack.remove(id); stackChanged()
+        }
+        pressPaste(after: delay)
     }
 
     /// From here each new copy waits its turn, and each press of the paste shortcut pastes the oldest one waiting.
@@ -283,7 +286,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t); c.id = id }
         watcher.noticeCopy()
         guard watcher.place(c, plain: plain) else { return }
-        history.go(toID: id)
         history.used(id)
         updateIcon()
         guard paste else { return }
@@ -334,7 +336,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func menu(options: Bool) -> NSMenu {
         let menu = NSMenu()
         if let warning = history.storageWarning { menu.addItem(NSMenuItem(title: warning, action: nil, keyEquivalent: "")) }
-        for c in history.search("", limit: Prefs.d.integer(forKey: Key.display)) {
+        let copies = history.search("", limit: Prefs.d.integer(forKey: Key.display))
+        for c in copies {
             let m = add(menu, c.title, #selector(chooseClip(_:)))
             m.representedObject = c.id
             m.toolTip = String(c.text.prefix(500))
@@ -347,9 +350,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 m.submenu = sub
             }
         }
-        if history.count == 0 { menu.addItem(NSMenuItem(title: "No copies yet", action: nil, keyEquivalent: "")) }
+        if copies.isEmpty { menu.addItem(NSMenuItem(title: "No copies yet", action: nil, keyEquivalent: "")) }
         menu.addItem(.separator())
-        if history.count > 0 {
+        if !copies.isEmpty {
             add(menu, "Show All…", #selector(openBar), "f")
             add(menu, "Clear History…", #selector(clearHistory))
         }

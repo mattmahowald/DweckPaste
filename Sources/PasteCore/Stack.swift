@@ -8,7 +8,6 @@ public struct PasteStack: Equatable {
     public private(set) var active = false
     public init() {}
 
-    public var next: Int64? { ids.first }
     public mutating func start() { active = true }
     public mutating func stop() { ids = []; active = false }
 
@@ -50,19 +49,5 @@ extension Clip {
             if line.allSatisfy(\.isWhitespace) { if out.last?.isEmpty == false { out.append([]) } } else { out[out.count - 1].append(String(line)) }
         }
         return out.filter { !$0.isEmpty }.map { .paragraph([Run($0.joined(separator: "\n"))]) }
-    }
-}
-
-extension History {
-    /// These copies in this order, as lists show them: no formatting, no picture, and nothing of a password.
-    /// Ones that are no longer here are left out.
-    public func listed(_ ids: [Int64]) -> [Clip] {
-        ids.compactMap { id in
-            guard var c = clip(id: id) else { return nil }
-            c.html = nil; c.rtf = nil; c.image = nil
-            c.text = c.secret ? "" : String(c.text.prefix(1500))
-            if c.secret { c.length = 0 }
-            return c
-        }
     }
 }

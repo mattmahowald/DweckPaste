@@ -34,7 +34,7 @@ final class BarModel: ObservableObject {
     func open() {
         query = ""; limit = Self.page; previewing = false; only = nil; marked = []; reload()
         // Start at the newest copy, or at the one used last.
-        selected = history.options.newestFirst ? clips.firstIndex { !$0.pinned } ?? 0 : clips.firstIndex { $0.id == history.current?.id } ?? 0
+        selected = history.options.newestFirst ? clips.firstIndex { !$0.pinned } ?? 0 : clips.firstIndex { $0.id == history.lastUsed } ?? 0
     }
     /// Starts at one item, or at the top when it isn't near.
     func open(at id: Int64?, only: [Int64]? = nil) {
