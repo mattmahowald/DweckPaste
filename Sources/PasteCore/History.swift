@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ImageIO
 import SQLite3
 
@@ -33,8 +34,11 @@ public struct Clip {
     public init(files: [URL]) {
         self.init(text: files.map { $0.path + ($0.hasDirectoryPath && $0.path != "/" ? "/" : "") }.joined(separator: "\n"))
         kind = .files
+        fileURLs = files
     }
-    public var files: [URL] { kind == .files ? text.split(separator: "\n").map { URL(fileURLWithPath: String($0), isDirectory: $0.hasSuffix("/")) } : [] }
+    fileprivate var fileURLs: [URL]?
+    // Older histories have only the newline-separated display text.
+    public var files: [URL] { fileURLs ?? (kind == .files ? text.split(separator: "\n").map { URL(fileURLWithPath: String($0), isDirectory: $0.hasSuffix("/")) } : []) }
 
     /// First line, short enough for a menu.
     public var title: String { secret ? "Password" : name ?? firstLine(40) }
@@ -68,8 +72,6 @@ extension Clip {
     }
 }
 
-private extension Int { var asID: Int64 { Int64(self) } }
-
 public struct HistoryOptions {
     public var limit = 0                // 0 keeps everything
     public var ignoreLarge = true
@@ -86,7 +88,8 @@ public struct HistoryOptions {
 }
 
 /// Every remembered copy, newest first. Only the ones being looked at are read into memory.
-public final class History {
+public final class History: ObservableObject {
+    @Published public private(set) var storageWarning: String?
     public private(set) var count = 0
     public private(set) var position = 0
     public var options: HistoryOptions {
@@ -104,31 +107,38 @@ public final class History {
 
     public init(file: URL?, options: HistoryOptions = .init()) {
         self.file = file; self.options = options
-        store = Self.open(options.save ? file : nil)
+        if let file, options.save {
+            do { store = try Self.open(file) }
+            catch {
+                store = try! Store(file: nil)
+                storageWarning = "Couldn’t open history. New copies are in memory only. Quit and reopen DweckPaste to retry."
+            }
+        } else { store = try! Store(file: nil) }
         count = store.number("SELECT count(*) FROM clips")
-        if options.save { upgrade() }
+        if store.file != nil { upgrade() }
         trim()
     }
 
-    private static func open(_ file: URL?) -> Store {
-        if let s = Store(file: file) { return s }
-        if let file {       // damaged: set it aside and start again
-            let aside = file.appendingPathExtension("damaged")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.moveItem(at: file, to: aside)
-            if let s = Store(file: file) { return s }
+    private static func open(_ file: URL) throws -> Store {
+        do { return try Store(file: file) }
+        catch Store.OpenError.damaged {
+            let fm = FileManager.default
+            var aside = file.appendingPathExtension("damaged")
+            if fm.fileExists(atPath: aside.path) { aside = file.appendingPathExtension(UUID().uuidString + ".damaged") }
+            try fm.moveItem(at: file, to: aside)
+            return try Store(file: file)
         }
-        return Store(file: nil)!
     }
 
-    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page, name, words"
+    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page, name, words, files"
     /// For lists: no formatting, and only the start of long texts.
-    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page, name, substr(words, 1, 1500)"
+    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page, name, substr(words, 1, 1500), files"
     private static func clip(_ s: OpaquePointer) -> Clip {
         func open(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data } }
         var c = Clip(text: Store.text(s, 1), html: open(Store.data(s, 2)), rtf: open(Store.data(s, 3)))
         c.id = Store.id(s); c.date = Store.date(s, 4)
         c.kind = .init(rawValue: Int(sqlite3_column_int64(s, 5))) ?? .text
+        if let files = Store.data(s, 12) { c.fileURLs = try? PropertyListDecoder().decode([URL].self, from: files) }
         c.app = sqlite3_column_type(s, 6) == SQLITE_NULL ? nil : Store.text(s, 6)
         c.pinned = sqlite3_column_type(s, 7) != SQLITE_NULL
         c.length = Int(sqlite3_column_int64(s, 8))
@@ -161,7 +171,7 @@ public final class History {
     public func setText(_ id: Int64, _ text: String) -> Bool {
         guard id > 0, !text.isEmpty, let c = clip(id: id), c.kind == .text else { return false }
         if c.text == text { return true }
-        return store.run("UPDATE clips SET text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL WHERE id = ?", [text, id])
+        return store.change("UPDATE clips SET text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL WHERE id = ?", [text, id])
     }
 
     /// The text read from a picture. Empty means it was looked at and has none, so it isn't read again.
@@ -207,16 +217,18 @@ public final class History {
         }
         let test = words.map { _ in " AND (text LIKE ? ESCAPE '\\' OR page LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR words LIKE ? ESCAPE '\\')" }.joined(), args = words.flatMap { [$0, $0, $0, $0] }
         // Passwords go where their time puts them. Searching never looks inside them.
-        func mix(_ l: [Clip]) -> [Clip] {
-            guard query.allSatisfy(\.isWhitespace) || "password".contains(query.lowercased()) else { return l }
-            var l = l
-            for s in secrets.reversed() { l.insert(masked(s), at: l.firstIndex { !$0.secret && ($0.date ?? .distantPast) <= s.date! } ?? l.count) }
-            return l
+        let pins = pinsFirst ? list("SELECT \(Self.brief) FROM clips WHERE pin IS NOT NULL\(test) ORDER BY pin LIMIT ?", args + [limit]) : []
+        let n = limit - pins.count
+        guard n > 0 else { return pins }
+        let filter = pinsFirst ? "pin IS NULL" : "1"
+        var rest = list("SELECT \(Self.brief) FROM clips WHERE \(filter)\(test) ORDER BY ord DESC LIMIT ?", args + [n])
+        if query.allSatisfy(\.isWhitespace) || "password".contains(query.lowercased()) {
+            for s in secrets.prefix(n).reversed() {
+                let i = rest.firstIndex { ($0.date ?? .distantPast) <= s.date! } ?? rest.count
+                rest.insert(masked(s), at: i)
+            }
         }
-        guard pinsFirst else { return mix(list("SELECT \(Self.brief) FROM clips WHERE 1\(test) ORDER BY ord DESC LIMIT ?", args + [limit])) }
-        let pins = list("SELECT \(Self.brief) FROM clips WHERE pin IS NOT NULL\(test) ORDER BY pin LIMIT ?", args + [limit])
-        guard pins.count < limit else { return pins }
-        return pins + mix(list("SELECT \(Self.brief) FROM clips WHERE pin IS NULL\(test) ORDER BY ord DESC LIMIT ?", args + [limit - pins.count]))
+        return pins + rest.prefix(n)
     }
 
     // MARK: Recording
@@ -270,24 +282,31 @@ public final class History {
     public func add(_ c: Clip) -> Bool {
         var same: Int64?
         if let d = c.image { store.run("SELECT id FROM clips WHERE kind = 1 AND length(data) = ? AND data = ? LIMIT 1", [d.count, d]) { same = Store.id($0) } }
-        else { store.run("SELECT id FROM clips WHERE text = ? AND kind = ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue]) { same = Store.id($0) } }
+        else {
+            let files = try? c.fileURLs.map { try PropertyListEncoder().encode($0) }
+            store.run("SELECT id FROM clips WHERE text = ? AND kind = ? AND name IS NULL AND files IS ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue, files]) { same = Store.id($0) }
+        }
         if let same {
-            store.run("UPDATE clips SET html = ?, rtf = ?, at = ?, app = ? WHERE id = ?", [pack(c.html), pack(c.rtf), Date().timeIntervalSince1970, c.app, same])
-            raise(same); latest = same
-            if options.newestFirst { position = 0 }
+            let i = index(of: same)
+            guard store.change("UPDATE clips SET html = ?, rtf = ?, at = ?, app = ?, ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?",
+                               [pack(c.html), pack(c.rtf), Date().timeIntervalSince1970, c.app, same]) else { return false }
+            latest = same
+            if options.newestFirst || i == position { position = 0 } else if i > position { position += 1 }
             return true
         }
         guard insert(c, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date()) else { return false }
-        latest = store.number("SELECT max(id) FROM clips").asID
+        latest = store.insertedID
         position = options.newestFirst ? 0 : position + 1
         trim(); clamp()
         return true
     }
 
     private func pack(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).compressed(using: .lzfse) as Data } }
-    private func insert(_ c: Clip, _ ord: String, _ date: Date?) -> Bool {
-        guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?)",
-                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image]) else { return false }
+    private func insert(_ c: Clip, _ ord: String, _ date: Date?, snippet: String? = nil) -> Bool {
+        let pin = snippet == nil ? "NULL" : Self.nextPin
+        let files = try? c.fileURLs.map { try PropertyListEncoder().encode($0) }
+        guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data, files, name, pin) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \(pin))",
+                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image, files, snippet]) else { return false }
         count += 1
         return true
     }
@@ -312,25 +331,37 @@ public final class History {
     public var unpinned: Int { count - pinned }
 
     /// Pinned copies come first and are never removed by the limit or by clearing.
-    public func pin(_ id: Int64, _ on: Bool) {
-        store.run("UPDATE clips SET pin = \(on ? "(SELECT coalesce(max(pin), 0) + 1 FROM clips)" : "NULL") WHERE id = ?", [id])
+    private static let nextPin = "(SELECT coalesce(max(pin), 0) + 1 FROM clips)"
+    @discardableResult public func pin(_ id: Int64, _ on: Bool) -> Bool {
+        guard store.change("UPDATE clips SET pin = \(on ? Self.nextPin : "NULL") WHERE id = ?", [id]) else { return false }
         if !on { trim() }
+        return true
     }
+
     // MARK: Snippets
 
-    /// A snippet is a pinned copy with a name. Naming a copy pins it, so the limit and clearing leave it alone;
-    /// an empty name takes the name off and leaves the pin.
-    public func rename(_ id: Int64, _ name: String) {
+    /// Save the name and optional edited body together. Removing a name leaves its pin.
+    @discardableResult
+    public func rename(_ id: Int64, _ name: String, text: String? = nil) -> Bool {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.run("UPDATE clips SET name = ? WHERE id = ?", [n.isEmpty ? nil : n, id])
-        if !n.isEmpty, store.number("SELECT count(*) FROM clips WHERE id = ? AND pin IS NULL", [id]) == 1 { pin(id, true) }
+        let pin = n.isEmpty ? "pin" : "coalesce(pin, \(Self.nextPin))"
+        var changes = "name = ?, pin = \(pin)"
+        var args: [Any?] = [n.isEmpty ? nil : n]
+        if let text {
+            guard !text.isEmpty, clip(id: id)?.kind == .text else { return false }
+            changes += ", text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL"
+            args.append(text)
+        }
+        return store.change("UPDATE clips SET \(changes) WHERE id = ?", args + [id])
     }
-    /// A snippet typed in rather than copied. Returns its id, or nil when it couldn't be stored.
+    /// A typed snippet has its own identity, even if another copy has the same words.
     @discardableResult
     public func addSnippet(name: String, text: String) -> Int64? {
-        guard !text.isEmpty, add(Clip(text: text)), let id = latest else { return nil }
-        rename(id, name)
-        return id
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, !text.isEmpty, insert(Clip(text: text), "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date(), snippet: n) else { return nil }
+        latest = store.insertedID
+        position = options.newestFirst ? 0 : min(position + 1, count - 1)
+        return latest
     }
 
     private func recount() { count = store.number("SELECT count(*) FROM clips"); clamp() }
@@ -348,16 +379,22 @@ public final class History {
     private func clamp() { position = max(0, min(position, count - 1)) }
     private func index(of id: Int64) -> Int { store.number("SELECT count(*) FROM clips WHERE ord > (SELECT ord FROM clips WHERE id = ?)", [id]) }
 
-    public func delete(_ id: Int64) {
-        if id < 0 { secrets.removeAll { $0.id == id }; return }
-        guard clip(id: id) != nil else { return }
+    @discardableResult public func delete(_ id: Int64) -> Bool {
+        if id < 0 { secrets.removeAll { $0.id == id }; return true }
         let i = index(of: id)
-        guard store.run("DELETE FROM clips WHERE id = ?", [id]) else { return }
+        guard store.change("DELETE FROM clips WHERE id = ?", [id]) else { return false }
         if position > 0 && position >= i { position -= 1 }
         recount()
+        return true
     }
 
-    public func clear(pinnedToo: Bool = false) { secrets = []; store.run("DELETE FROM clips" + (pinnedToo ? "" : " WHERE pin IS NULL")); store.exec("VACUUM"); recount() }
+    @discardableResult public func clear(pinnedToo: Bool = false) -> Bool {
+        guard store.run("DELETE FROM clips" + (pinnedToo ? "" : " WHERE pin IS NULL")) else { return false }
+        secrets = []
+        store.exec("VACUUM")
+        recount()
+        return true
+    }
 
     /// Call after a clip has been used.
     public func used(_ id: Int64) {
@@ -366,7 +403,7 @@ public final class History {
     private func raise(_ id: Int64) {
         let i = index(of: id)
         guard i > 0 else { return }
-        store.run("UPDATE clips SET ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?", [id])
+        guard store.change("UPDATE clips SET ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?", [id]) else { return }
         position = i == position ? 0 : i > position ? position + 1 : position
         clamp()
     }
@@ -379,11 +416,36 @@ public final class History {
     /// Follows the "save to disk" setting without losing anything from this session.
     private func move() {
         guard let file else { return }
-        let next = Self.open(options.save ? file : nil)
-        guard store.copy(to: next) else { return }
-        store.close(); store = next
-        if !options.save { for end in ["", "-journal", "-wal", "-shm", ".damaged"] { try? FileManager.default.removeItem(atPath: file.path + end) } }
-        recount()
+        let fm = FileManager.default
+        if options.save {
+            // A failed open or removal may have left a previous session here. Never replace it.
+            guard !fm.fileExists(atPath: file.path), let disk = try? Store(file: file), store.copy(to: disk) else {
+                storageWarning = "Couldn’t save this session. Copies remain in memory. Check the history file before restarting."
+                return
+            }
+            store = disk
+            storageWarning = nil
+        } else {
+            guard store.file != nil else { return }
+            let memory = try! Store(file: nil)
+            let copied = store.copy(to: memory)
+            store.close()
+            store = memory
+            recount()
+            guard copied else {
+                storageWarning = "Saving stopped. Couldn’t load the old history into memory. Its file is still on disk."
+                return
+            }
+            do {
+                for suffix in ["", "-journal", "-wal", "-shm"] {
+                    let path = file.path + suffix
+                    if fm.fileExists(atPath: path) { try fm.removeItem(atPath: path) }
+                }
+                storageWarning = nil
+            } catch {
+                storageWarning = "Saving stopped, but the saved history couldn’t be fully deleted."
+            }
+        }
     }
 
     /// Version 0.1.0 kept its history in one property list beside this file.

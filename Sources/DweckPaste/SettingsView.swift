@@ -14,7 +14,7 @@ final class SettingsTabs: NSTabViewController {
         add("Formatting", "textformat", RulesView(rules: rules))
         add("Shortcuts", "keyboard", ShortcutsPane())
         add("History", "clock", HistoryPane(history: history))
-        add("Privacy", "hand.raised", PrivacyPane())
+        add("Privacy", "hand.raised", PrivacyPane(history: history))
         // Reopens where it was left, as System Settings does.
         let i = Prefs.d.integer(forKey: Self.last)
         if tabViewItems.indices.contains(i) { selectedTabViewItemIndex = i }
@@ -238,6 +238,7 @@ struct HistoryPane: View {
 }
 
 struct PrivacyPane: View {
+    @ObservedObject var history: History
     @AppStorage(Key.save) private var save = true
     @AppStorage(Key.passwords) private var passwords = HistoryOptions.Passwords.once.rawValue
     @AppStorage(Key.previews) private var previews = true
@@ -255,8 +256,9 @@ struct PrivacyPane: View {
                 }
                 Toggle(isOn: $save) {
                     Text("Save history to disk")
-                    Text("Stored on this Mac, unencrypted. Turning this off deletes the saved file.")
+                    Text("Stored on this Mac, unencrypted. Turning this off deletes the active history file. Earlier recovery files are kept.")
                 }
+                if let warning = history.storageWarning { Text(warning).foregroundStyle(.red) }
                 Toggle(isOn: $previews) {
                     Text("Show link previews")
                     Text("Visits a copied link’s website to get its title and picture. Private links are skipped.")

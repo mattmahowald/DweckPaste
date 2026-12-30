@@ -310,6 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func menu(options: Bool) -> NSMenu {
         let menu = NSMenu()
+        if let warning = history.storageWarning { menu.addItem(NSMenuItem(title: warning, action: nil, keyEquivalent: "")) }
         for c in history.search("", limit: Prefs.d.integer(forKey: Key.display)) {
             let m = add(menu, c.title, #selector(chooseClip(_:)))
             m.representedObject = c.id
@@ -381,9 +382,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func chooseClip(_ s: NSMenuItem) { use(id(s), paste: Prefs.d.bool(forKey: Key.menuPastes) != swapped) }
     @objc private func pasteClip(_ s: NSMenuItem) { use(id(s), paste: true) }
     @objc private func copyClip(_ s: NSMenuItem) { use(id(s), paste: false) }
-    @objc private func deleteClip(_ s: NSMenuItem) { history.delete(id(s)); _ = waiting() }
+    @objc private func deleteClip(_ s: NSMenuItem) { if !history.delete(id(s)) { NSSound.beep() }; _ = waiting() }
 
-    @objc private func pinClip(_ s: NSMenuItem) { if let c = history.clip(id: id(s)) { history.pin(c.id, !c.pinned) } }
+    @objc private func pinClip(_ s: NSMenuItem) { if let c = history.clip(id: id(s)), !history.pin(c.id, !c.pinned) { NSSound.beep() } }
     @objc private func pauseHistory() { Prefs.d.set(!Prefs.d.bool(forKey: Key.historyPaused), forKey: Key.historyPaused); updateIcon() }
     @objc private func skipOne() { skipNext.toggle(); updateIcon() }
 
@@ -404,9 +405,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             all = pins > 0 && box.state == .on
             if a.suppressionButton?.state == .on { Prefs.d.set(false, forKey: Key.askClear) }
         }
-        if history.isSecret(current) { watcher.forgetAll() }
-        else if let top = history.clip(at: 0), all || !top.pinned { if top.kind == .text { watcher.forget(top.text) } else if recorded { watcher.forgetAll() } }
-        history.clear(pinnedToo: all); current = nil; _ = waiting()
+        watcher.noticeCopy()
+        let removed = current.flatMap { history.clip(id: $0) }.map { all || !$0.pinned } ?? false
+        let generation = watcher.changeCount
+        guard history.clear(pinnedToo: all) else {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t clear history"
+            alert.informativeText = "Your copies are still saved. Please try again."
+            alert.runModal()
+            return
+        }
+        if removed { watcher.forget(ifUnchangedSince: generation); current = nil }
+        _ = waiting()
         updateIcon()
     }
 

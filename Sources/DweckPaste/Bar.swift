@@ -50,9 +50,13 @@ final class BarModel: ObservableObject {
         if abs(n) == 1, history.options.wraps, !clips.indices.contains(to) { selected = to < 0 ? clips.count - 1 : 0 }
         else { selected = max(0, min(to, clips.count - 1)) }
     }
-    func delete(_ id: Int64) { history.delete(id); marked.removeAll { $0 == id }; reload(); selected = max(0, min(selected, clips.count - 1)) }
+    func delete(_ id: Int64) {
+        guard history.delete(id) else { NSSound.beep(); return }
+        marked.removeAll { $0 == id }; reload(); selected = max(0, min(selected, clips.count - 1))
+    }
     func pin(_ c: Clip) {
-        history.pin(c.id, !c.pinned); reload()
+        guard history.pin(c.id, !c.pinned) else { NSSound.beep(); return }
+        reload()
         selected = clips.firstIndex { $0.id == c.id } ?? min(selected, max(0, clips.count - 1))
     }
     /// A copy made while the bar is open. Keeps the same card selected.

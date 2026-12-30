@@ -211,6 +211,40 @@ try! Data("not a database, just some text that is long enough to be read".utf8).
 up = History(file: f2); up!.add(Clip(text: "ok")); up = nil
 yes("damaged file set aside", History(file: f2).count == 1 && FileManager.default.fileExists(atPath: f2.path + ".damaged"))
 
+// A busy file must never be moved aside, or keep accepting copies after saving is disabled.
+do {
+    let file = dir.appendingPathComponent("locked.db")
+    let live = History(file: file)
+    live.add(Clip(text: "before"))
+    let damaged = file.appendingPathExtension("damaged")
+    try! Data("previous recovery".utf8).write(to: damaged)
+    var db: OpaquePointer?
+    precondition(sqlite3_open(file.path, &db) == SQLITE_OK)
+    func sql(_ statement: String) { precondition(sqlite3_exec(db, statement, nil, nil, nil) == SQLITE_OK) }
+    sql("BEGIN EXCLUSIVE")
+    live.options.save = false
+    sql("ROLLBACK")
+    yes("saving off switches to memory even during a lock", live.add(Clip(text: "after off")) && live.bytes == nil)
+    check("no disk writes after disabling saving", History(file: file).search("").map(\.text).joined(), "before")
+    sql("BEGIN EXCLUSIVE")
+    let blocked = History(file: file)
+    sql("ROLLBACK")
+    yes("busy history does not replace the file", blocked.bytes == nil && History(file: file).current?.text == "before")
+    yes("busy history preserves earlier recovery files", (try? String(contentsOf: damaged)) == "previous recovery")
+    sqlite3_close(db)
+    let disk = History(file: file)
+    disk.add(Clip(text: "before"))
+    precondition(sqlite3_open(file.path, &db) == SQLITE_OK)
+    sql("BEGIN IMMEDIATE")
+    yes("blocked saving and opening are reported", live.storageWarning != nil && blocked.storageWarning != nil)
+    yes("a failed clear reports failure and retains copies", !disk.clear() && disk.count > 0)
+    yes("a locked duplicate cannot claim success", !disk.add(Clip(text: "before", html: Data("changed".utf8))))
+    sql("ROLLBACK")
+    yes("editing a missing snippet fails", !disk.rename(9876, "Lost"))
+    yes("retrying clear succeeds", disk.clear() && disk.count == 0)
+    sqlite3_close(db)
+}
+
 // Pictures, files, colors, links, pins
 do {
     let f = dir.appendingPathComponent("media.db"), m = History(file: f)
@@ -238,6 +272,9 @@ do {
     yes("file places survive", fc.files.map(\.path) == [doc.path, folder.path] && fc.files[1].hasDirectoryPath && !fc.files[0].hasDirectoryPath)
     let wm = Watcher(pb, front: "word") { _ in .word }
     wm.place(fc); check("files go back as files", (pb.pasteboardItems ?? []).compactMap { $0.string(forType: .fileURL) }.joined(separator: " "), "file:///Users/x/a%20b.txt file:///Users/x/My%20Folder/")
+    let odd = URL(fileURLWithPath: "/tmp/one\ntwo.txt")
+    m.add(Clip(files: [odd, folder]))
+    yes("newlines in file names survive reopening", History(file: f).clip(id: m.latest!)?.files == [odd, folder])
     wm.place(whole); yes("picture goes back unchanged", pb.data(forType: .png) == red && pb.data(forType: .tiff) != nil)
     wm.place(Clip(text: "- a\n- b", html: Data("<ul><li>a</ul>".utf8)), plain: true)
     yes("plain has no formatting, even for word", pb.string(forType: .string) == "- a\n- b" && pb.data(forType: .html) == nil && pb.data(forType: .rtf) == nil)
@@ -276,6 +313,11 @@ do {
     wp.forget(ifUnchangedSince: n); p.delete(id); yes("gone after use", pb.string(forType: .string) == nil && names() == "after,before" && !p.isSecret(id))
     put([.string: "plainpw"]); p.record(pb, secret: true); yes("password app without a mark", p.isSecret(p.latest))
     yes("not old enough", p.expireSecrets(olderThan: 60).isEmpty); check("expires", "\(p.expireSecrets(olderThan: -1).count) \(names())", "1 after,before")
+    put([.string: "first", .init("org.nspasteboard.ConcealedType"): ""]); p.record(pb); let first = p.latest!
+    put([.string: "second", .init("org.nspasteboard.ConcealedType"): ""]); p.record(pb)
+    for pinsFirst in [false, true] {
+        yes("secrets count toward the page limit", p.search("", limit: 2, pinsFirst: pinsFirst).map(\.id) == [p.latest!, first])
+    }
     put([.string: "x1", .init("org.nspasteboard.ConcealedType"): ""]); p.record(pb); p.clear(); yes("clear drops passwords", p.search("").isEmpty)
     p.options.passwords = .never; yes("never keep", !p.record(pb))
 }
@@ -368,6 +410,17 @@ do {
     ws.activated("mail"); yes("and into mail as rich text", ws.clip.current == .rich && pb.string(forType: .html)!.contains("<li><strong>Sam</strong></li>"))
     ws.activated("terminal"); check("and untouched where there is no rule", pb.string(forType: .string)!, "Best,\n\n- **Sam**\n- Acme")
     s!.delete(sig); check("deleting is the way to remove one", names(), "-")
+}
+do {
+    let h = History(file: nil)
+    h.options.limit = 1
+    h.add(Clip(text: "keep"))
+    let a = h.addSnippet(name: "Home", text: "Thanks")
+    yes("a new snippet takes no unpinned slot", h.search("keep").count == 1 && h.pinned == 1)
+    let b = h.addSnippet(name: "Work", text: "Thanks")
+    yes("identical snippets have separate names", a != b && h.search("Home").count == 1 && h.search("Work").count == 1)
+    h.add(Clip(text: "Thanks", html: Data("<b>Thanks</b>".utf8)))
+    yes("copying the same words cannot edit a snippet", h.clip(id: a!)?.html == nil && h.pinned == 2 && h.unpinned == 1)
 }
 // A 0.1.5 history, from before snippets had names, keeps its pins
 do {

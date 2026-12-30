@@ -47,8 +47,8 @@ final class SnippetEditor {
     func save() {
         guard let d = draft, d.canSave else { NSSound.beep(); return }
         if let c = d.clip {
-            if d.hasText, d.text != c.text { history.setText(c.id, d.text) }
-            history.rename(c.id, d.name)
+            let edited = d.hasText && d.text != c.text ? d.text : nil
+            guard history.rename(c.id, d.name, text: edited) else { NSSound.beep(); return }
         } else if history.addSnippet(name: d.name, text: d.text) == nil { NSSound.beep(); return }
         close()
     }
