@@ -3,3 +3,9 @@ DweckPaste.app/
 DweckPasteTest.app/
 *.dmg
 .screenshots/
+
+# Windows version
+windows/**/bin/
+windows/**/obj/
+windows/publish/
+windows/TestResults/

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The Windows 10 2004 SDK version is what gives access to Windows' own text recognition. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Not "DweckPaste.Windows": inside it, Windows' own "Windows.Media" names would be looked for here first. -->
+    <RootNamespace>DweckPaste.Platform</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Windows Forms is here for the tray icon and message windows only; its everyday names would clash with WPF's. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <!-- WPF projects leave this one out of the usual set. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DweckPaste.Core\DweckPaste.Core.csproj" />
+    <InternalsVisibleTo Include="DweckPaste.Windows.Tests" />
+  </ItemGroup>
+</Project>

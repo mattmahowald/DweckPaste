@@ -13,6 +13,19 @@
 
 `Sources/PasteCore` reads and writes formats, keeps the history and decides what goes on the clipboard. `Sources/DweckPaste` is the menu bar app.
 
+## Windows
+
+The Windows version is in `windows/`, in C# on .NET 10 with WPF. It can't be built on a Mac, so `.github/workflows/windows.yml` is where it is built and checked, on every pull request that touches `windows/`. It has no part in the Mac release.
+
+- On a PC with the .NET 10 SDK, from `windows/`: `dotnet build DweckPaste.slnx -c Release`, then `dotnet test --solution DweckPaste.slnx -c Release --no-build`. The tests in `tests/DweckPaste.Windows.Tests` use the real clipboard, keyboard and registry, so don't copy or type while they run.
+- Make a build to hand to someone: `dotnet publish src/DweckPaste.Desktop/DweckPaste.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish`. The workflow keeps the same folder as the `DweckPaste-windows-x64` artifact. It is not signed.
+- Look at every window without using the app: `publish\DweckPaste.exe --showcase <folder>` draws the cards, the list, each settings pane and the other windows there, light and dark, with made-up content, and writes `report.txt` beside them. The workflow keeps them as the `screenshots` artifact.
+- `src/DweckPaste.Core` is the port of `Sources/PasteCore` and knows nothing of Windows. `src/DweckPaste.Windows` is the clipboard, the app in front, the keyboard, text in pictures, the key and starting at sign-in. `src/DweckPaste.Desktop` is the notification area app. The Mac code is the specification: `tests/DweckPaste.Core.Tests` is `Sources/PasteCheck` carried over, and a test says so where Windows is meant to differ.
+- The folder is `DweckPaste.Desktop` and not `DweckPaste.App` because `.gitignore` leaves out `DweckPaste.app/`, and on a Mac that matches either spelling.
+- Settings are in `%APPDATA%\DweckPaste\settings.json`. History is in `%LOCALAPPDATA%\DweckPaste\history.encrypted`, an SQLite file encrypted by SQLite3 Multiple Ciphers. Its key is in `history.key` beside it, protected by Windows for the signed-in account (DPAPI), so the two files are no use on another PC or to another account. The Mac and Windows files can't read each other.
+- A program is known by its file name without `.exe`, in lower case, such as `winword`. That is what the formatting rules and the ignored apps are keyed by.
+- What the runner can't show is listed in the pull request that added the port: pasting into desktop Word and Outlook, the keyboard hook under real typing, antivirus and SmartScreen, and the look on a real display.
+
 ## Releasing
 
 Push a tag from `main`, such as `git tag v0.2.0 && git push origin v0.2.0`. `.github/workflows/release.yml` then runs the checks, makes the signed and notarized DMG, and publishes it as the latest release, with notes GitHub writes from the merged pull requests. If a run fails before publishing, fix the cause and re-run it from the Actions tab. Never move a tag that has been published.

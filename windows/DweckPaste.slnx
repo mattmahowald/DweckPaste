@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DweckPaste.Core/DweckPaste.Core.csproj" />
+    <Project Path="src/DweckPaste.Desktop/DweckPaste.Desktop.csproj" />
+    <Project Path="src/DweckPaste.Windows/DweckPaste.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DweckPaste.Core.Tests/DweckPaste.Core.Tests.csproj" />
+    <Project Path="tests/DweckPaste.Windows.Tests/DweckPaste.Windows.Tests.csproj" />
+  </Folder>
+</Solution>

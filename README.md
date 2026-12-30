@@ -133,6 +133,14 @@ DweckPaste can only recognize passwords that come from a password app or are mar
 
 Look for the clipboard icon at the top of your screen.
 
+## On Windows
+
+A Windows version is being built in [`windows/`](windows). It isn't released yet: there is no installer, the build isn't signed, and it hasn't been tried on a real PC with Word or Outlook.
+
+It works the same way, with Ctrl in place of ⌘. Hold Ctrl+V for the list, press Ctrl+Shift+V for the cards, and look for the icon in the notification area. Windows' own Win+V history is left alone. Your history is encrypted with a key that Windows keeps for your account.
+
+To try it, open the newest run of the [Windows workflow](https://github.com/mattmahowald/DweckPaste/actions/workflows/windows.yml), download **DweckPaste-windows-x64**, unzip it and run `DweckPaste.exe`. Windows will warn that it doesn't know the publisher.
+
 ## Questions
 
 <details>
