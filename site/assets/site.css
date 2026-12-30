@@ -1,5 +1,5 @@
-/* DweckPaste's website. The page behaves like a copy: it can be seen as it was copied, marks and all, or pasted.
-   Teal is what stays, coral marks what gets cleaned away. `.raw` on <html> shows the copied state.
+/* DweckPaste's website. The page behaves like a copy: it can be seen badly pasted, stray marks and all, or pasted properly.
+   Teal is what stays, coral marks what gets cleaned away. `.raw` on <html> shows it as a bad paste, and the home page arrives that way.
    Sections are bullets in one long list, as in the app's icon, with their details nested under them. */
 @font-face{font-family:Figtree;src:url(fonts/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-display:swap}
@@ -66,14 +66,10 @@ code{font:.88em var(--mono);overflow-wrap:anywhere}
 .keys i>*{font-size:.62em;line-height:1}
 .keys svg{width:.88em;height:.88em;stroke-width:2.1}
 .keys:hover i{background:#154e5c}
-.keys:active i,.keys.down i{transform:translateY(.045em);box-shadow:inset 0 0 0 max(1px,.008em) rgba(255,255,255,.6),0 .01em 0 #0b323b}
+.keys:active i,.keys.down i,.keys i.down{transform:translateY(.045em);box-shadow:inset 0 0 0 max(1px,.008em) rgba(255,255,255,.6),0 .01em 0 #0b323b}
 .keys:focus-visible{border-radius:.2em}
 .say1 .w{display:block;white-space:nowrap;height:1.12em;line-height:1.12;transform-origin:0 60%;margin-left:-.045em}
-.intro .say1 .w,.raw .say1 .w{margin-left:0}
-.say1 .w::before,.say1 .w::after{color:var(--peach)}
-.intro .say1 .w,.raw .say1 .w{font:400 1em/1.12 var(--mono);letter-spacing:-.03em}
-.intro .say1 .w span,.raw .say1 .w span,.intro .say1 .w::before,.raw .say1 .w::before,.intro .say1 .w::after,.raw .say1 .w::after{font-size:.545em}
-.intro .say1 .w::before,.raw .say1 .w::before,.intro .say1 .w::after,.raw .say1 .w::after{content:"**" / ""}
+.junk{display:none}
 .under{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:26px clamp(28px,6vw,90px);align-items:end}
 .under p{font-size:clamp(1.2rem,1.75vw,1.6rem);line-height:1.4;max-width:29em}
 .under .need{font-size:1rem;margin-top:.7em;color:var(--teal-ink)}
@@ -268,32 +264,101 @@ tbody th{font-weight:650;width:25%}
 .prose tbody th{width:9.5em;font-weight:400;white-space:nowrap}
 .prose .scroll+p{margin-top:1.4em}
 
-/* Seen as copied: one size, one font, and the marks showing */
-.raw body{font-family:var(--mono);font-size:1rem}
-.raw .under p,.raw .lead,.raw .title p{font-size:1rem;line-height:1.6}
-.raw :is(h2,h3,.title h1,.qa summary){font:500 1.05rem/1.6 var(--mono);letter-spacing:0}
-.raw :is(.head,.subs li,.qa summary)::before{display:none}
+/* Badly pasted, the way it really happens: leftover fonts, a stuck highlight, broken bullets and the marks showing. Text still meets AA contrast. */
+.raw{
+  color-scheme:light;
+  --paper:#fff; --wash:#fff; --ink:#000; --soft:#222; --line:#999; --accent:#0000ee; --mark:#c00000;
+  --win:#fff; --win-bar:#ddd; --well:#ddd; --cap:#ddd; --hair:#888; --sel:#1f4954; --href:#0000ee; --shadow:none; --dent:0px;
+  --times:"Times New Roman",Times,serif; --courier:"Courier New",Courier,monospace;
+}
+.raw body{font:400 1rem/1.35 var(--times)}
+.raw .on-teal{background:#fff;color:#000}
+.raw .on-teal :is(p,.lead,.subs p,.tip,.need){color:#000}
+.raw .on-teal kbd{color:#000;background:#ddd;box-shadow:none}
+.raw .on-teal :focus-visible,.raw .top :focus-visible{outline-color:#00f}
+
+.raw .top{position:static;height:auto;flex-wrap:wrap;gap:2px 9px;padding:8px;background:#eee;color:#000;font:1rem/1.3 var(--times);border-bottom:1px solid #aaa}
+.raw .top a:not(.get){color:#0000ee;text-decoration:underline}
+.raw .top nav{gap:2px}
+.raw .brand{font:700 1.2rem/1.2 var(--times);margin:0 24px 0 0}
+.raw .brand svg{fill:#808080}
+.raw .flip{color:#000;padding:2px}
+.raw .flip kbd{color:#000;background:#fff;box-shadow:inset 0 0 0 1px #000}
+.raw .get{background:#ddd;color:#000!important;border:1px solid #777;border-radius:0;padding:1px 6px;font:400 .85rem/1.4 Arial,sans-serif}
+
+.raw .junk{display:block;list-style:none}
+.raw .hero{display:block;min-height:0;padding:14px 14px 0}
+.raw .junk .j1{font:400 .85rem/1.3 Arial,sans-serif}
+.raw .junk .j2{font:400 .85rem/1.3 Arial,sans-serif;border:1px solid #888;width:min(290px,66%);height:64px;margin:12px 0 22px;padding:4px}
+.raw .junk .j2 i{display:inline-block;border:1px solid #888;color:#00f;padding:0 5px;font-weight:700}
+.raw .say1{font:700 clamp(2.6rem,6.4vw,5.4rem)/1.1 var(--times);letter-spacing:0;margin:0 0 18px;color:#000}
+.raw .say1 .k{display:inline-flex;margin:0;align-items:baseline}
+.raw .say1 .k>span{font-family:var(--times)}
+.raw .say1 .w{display:inline;margin:0 0 0 .2em;height:auto;font:400 1em/1.2 var(--times);white-space:normal}
+.raw .say1 .w::before,.raw .say1 .w::after{content:"**" / "";color:var(--mark)}
+.raw .keys{font-size:.62em;gap:0}
+.raw .keys i{background:#ddd;color:#000;border-radius:0;border:1px solid #777;box-shadow:none;width:1.3em}
+.raw .under{display:block}
+.raw .under p{max-width:none;font:400 1.2rem/1.5 var(--times)}
+.raw .under p:first-child{display:inline;background:#1a5c6b;color:#fff;font:400 clamp(1.2rem,1.9vw,1.7rem)/1.6 Arial,sans-serif}
+.raw .under .j3{font:400 1.2rem/1.5 var(--times);margin-top:24px}
+.raw .under .j4{font:400 1.05rem/2 var(--courier);margin-left:9%;background:#e4e4e4;width:fit-content}
+.raw .under .j5{font:400 1.5rem/1.5 var(--times);margin-left:3%}
+.raw .under .j7{font:400 1.05rem/1.4 var(--times);color:#0000ee;text-decoration:underline;overflow-wrap:anywhere;margin:14px 0 26px}
+.raw .under .need{font:400 .85rem/1.5 Arial,sans-serif}
+.raw .btn{display:inline;border-radius:0;padding:0;background:none;color:#0000ee;font:400 1.15rem/1.4 var(--times);text-decoration:underline}
+.raw .btn .ic{display:none}
+.raw .tip{display:inline;font-size:1rem;margin-left:2em}
+
+.raw .sec{padding:44px 14px 40px}
 .raw .sec>*{margin-left:0}
+.raw :is(h2,h3,.title h1,.qa summary){font:700 1.2rem/1.3 var(--times);letter-spacing:0}
+.raw h2{font-size:1.7rem}
+.raw .sec:nth-of-type(3n+1) h2{font:700 1.3rem/1.3 Arial,sans-serif}
+.raw :is(.lead,.title p){font:400 1.1rem/1.5 var(--times);max-width:none}
+.raw .sec:nth-of-type(3n) .lead{font:400 1rem/1.5 var(--courier);background:#e4e4e4}
+.raw .subs{display:block}
 .raw .subs li,.raw .qa details>p{padding-left:0}
-.raw h2::before,.raw h3::before,.raw .title h1::before,.raw .qa summary::before{font-weight:600;color:var(--mark);white-space:pre}
+.raw .subs li{margin-bottom:6px}
+.raw .subs li:nth-child(2n){margin-left:7%}
+.raw .subs li:nth-child(3n){margin-left:2%;font-family:Arial,sans-serif;font-size:.95rem}
+.raw .subs li:nth-child(2n) h3{font:400 1rem/1.2 Arial,sans-serif}
+.raw :is(.head,.subs li,.qa summary)::before{display:none}
+.raw :is(h2,h3,.title h1,.qa summary)::before{font-weight:400;color:var(--mark);white-space:pre}
 .raw h2::before{content:"## " / ""}
 .raw h3::before{content:"### " / ""}
 .raw .qa summary::before{content:"### " / "";display:inline;width:auto;height:auto;box-shadow:none;background:none!important;margin-right:-12px}
 .raw .title h1::before{content:"# " / ""}
-.raw .on-teal :is(h1,h2,h3)::before{color:var(--peach)!important}
 .raw :is(p,.prose li) strong{font-weight:400}
 .raw :is(p,.prose li) strong::before,.raw :is(p,.prose li) strong::after{content:"**" / "";color:var(--mark)}
 .raw :is(p,.prose li) a:not(.btn)::before{content:"[" / "";color:var(--mark)}
 .raw :is(p,.prose li) a:not(.btn)::after{content:"](" attr(href) ")" / "";color:var(--mark);overflow-wrap:anywhere}
-.raw .on-teal :is(p,p strong,p a)::before,.raw .on-teal :is(p,p strong,p a)::after{color:var(--peach)!important}
 .raw :is(.prose ul,.prose ol){list-style:none;padding:0}
+.raw .prose li:nth-child(2n){margin-left:5%}
 .raw .prose li::before{content:"- " / "";color:var(--mark)}
 .raw .foot p a::before,.raw .foot p a::after{content:none!important}
+.raw :is(.win,.desk,.tabs,.tabs button){border-radius:0}
+.raw .foot{background:#e4e4e4!important;color:#000}
+.raw .foot a{color:#0000ee}
+.raw .on-teal :is(output,small,.diag span,.link){color:#000}
+.raw .on-teal p a{color:#0000ee}
+.raw .word .h{color:#8a3b12}
+.raw .desk{background:#ddd}
 
-@media (prefers-reduced-motion:no-preference){
-  .pasted .say1 .w{animation:pop .42s cubic-bezier(.2,1.5,.4,1)}
-  @keyframes pop{from{transform:scale(.965)}}
-}
+/* On load: two keys drop onto the mess, press themselves, and the page is pasted out from under the V. */
+.intro .keys{position:fixed;z-index:30;left:50%;top:50%;translate:-50% -50%;font:600 min(29vw,34svh,300px)/1 var(--sans);gap:.09em;filter:drop-shadow(0 .1em .16em rgba(0,0,0,.5));animation:drop .42s 1.4s cubic-bezier(.2,1.5,.45,1) both}
+.intro .keys i{background:var(--teal-deep);color:#fff;border:0;width:1.06em;border-radius:.19em;box-shadow:inset 0 0 0 max(1px,.008em) rgba(255,255,255,.3),0 .055em 0 #0b323b}
+.intro .keys i.down{transform:translateY(.05em) scale(.965);background:#1f7284;box-shadow:inset 0 0 0 max(2px,.014em) #fff,0 .005em 0 #0b323b}
+.intro .say1 .k::before{content:"⌘V" / ""}
+@keyframes drop{from{opacity:0;transform:translateY(-34vh) rotate(-7deg) scale(1.25)}}
+.fly .keys{view-transition-name:keys}
+.burst::view-transition-old(root){animation:none;mix-blend-mode:normal}
+.burst::view-transition-new(root){animation:burst 1.15s cubic-bezier(.5,.02,.3,1) both;mix-blend-mode:normal}
+.burst::view-transition-group(keys){animation-duration:1s;animation-timing-function:cubic-bezier(.3,1.25,.4,1);z-index:2}
+.burst::view-transition-old(keys){display:none}
+.burst::view-transition-new(keys){animation:none;width:100%;height:100%}
+@keyframes burst{from{clip-path:circle(0 at var(--x) var(--y))}to{clip-path:circle(150vmax at var(--x) var(--y))}}
+
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
 
 @media (max-width:1040px){.top nav a:not(.keep){display:none}}
