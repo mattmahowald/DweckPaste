@@ -48,3 +48,14 @@ It needs these secrets, under Settings > Secrets and variables > Actions:
 | `NOTARY_ISSUER` | The issuer ID shown above the list of keys |
 
 The certificate expires on January 28, 2028. Replace the first two secrets before then. Versions already released keep working.
+
+## Website
+
+`site/` is <https://dweckpaste.app>: plain HTML, CSS and a little JavaScript, with no build step. The top strip and footer are repeated in each page, so change them in all four. To look at it, serve the folder, for example `python3 -m http.server --directory site`.
+
+- The page can be seen as it was copied (⌘Z) or pasted (⌘V). That is the `raw` class on `<html>`, and `assets/site.css` holds both looks.
+- The demos use made-up copies and never read the clipboard. Keep it that way: the privacy page says so.
+- The site makes claims about privacy, shortcuts and formatting. When the app changes one of those, change the README and the site too.
+- `.github/workflows/site.yml` publishes the folder to GitHub Pages when it changes on `main`. It is separate from releases, and the app's updater doesn't use the site.
+- The custom domain is set under Settings > Pages. GitHub ignores a `CNAME` file when a workflow publishes the site, so there isn't one.
+- The fonts are Figtree and JetBrains Mono, under the SIL Open Font License. Their licenses are beside them.

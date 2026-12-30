@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guide to DweckPaste</title>
+<meta name="description" content="Every shortcut in DweckPaste, and how to use snippets, pasting in order, and rules for each app.">
+<link rel="canonical" href="https://dweckpaste.app/guide/">
+<meta name="theme-color" content="#1a5c6b">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DweckPaste">
+<meta property="og:title" content="Guide to DweckPaste">
+<meta property="og:description" content="Every shortcut in DweckPaste, and how to use snippets, pasting in order, and rules for each app.">
+<meta property="og:url" content="https://dweckpaste.app/guide/">
+<meta property="og:image" content="https://dweckpaste.app/assets/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two large keys, Command and V, followed by the words: but better.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/assets/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<a class="brand" href="/"><svg viewBox="0 0 50 39" aria-hidden="true"><circle cx="3.5" cy="3.5" r="3.5"/><rect x="12" y="1" width="38" height="5" rx="2.5"/><circle cx="14.5" cy="19.5" r="3.5"/><rect x="23" y="17" width="27" height="5" rx="2.5"/><circle cx="3.5" cy="35.5" r="3.5"/><rect x="12" y="33" width="38" height="5" rx="2.5"/></svg>DweckPaste</a>
+<nav aria-label="Main"><a href="/#formatting">Formatting</a><a href="/#history">History</a><a href="/privacy/">Privacy</a><a class="keep" href="/guide/">Guide</a></nav>
+<button class="flip" id="flip" type="button" hidden><kbd>⌘Z</kbd> <span>Undo paste</span></button>
+<a class="get" href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg">Download</a>
+</header>
+<main id="main">
+<div class="title on-teal"><h1>Guide</h1><p>Every shortcut, and what each part does. You can change both main shortcuts in Settings &gt; Shortcuts.</p></div>
+<div class="read"><nav class="toc" aria-label="On this page"><ul><li><a href="#list">The ⌘V list</a></li><li><a href="#cards">The cards</a></li><li><a href="#several">Pasting several copies</a></li><li><a href="#snippets">Snippets</a></li><li><a href="#rules">Rules and tidying</a></li><li><a href="#updates">Updating and removing</a></li></ul></nav>
+<div class="prose">
+<section id="list"><h2>The ⌘V list</h2>
+<p>A quick ⌘V pastes your latest copy. Keep ⌘ held to see the ones before it.</p><div class="scroll"><table><thead><tr><th scope="col">While holding ⌘</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><kbd>V</kbd></th><td>Go to an older copy</td></tr><tr><th scope="row"><kbd>F</kbd></th><td>Search. Then let go and type</td></tr><tr><th scope="row"><kbd>Esc</kbd></th><td>Close without pasting</td></tr></tbody></table></div><p>Let go of ⌘ to paste the copy you’re on. Your history has no size limit unless you set one.</p></section>
+<section id="cards"><h2>The cards</h2>
+<p>Press <kbd>⇧⌘V</kbd> to open them. They show text, links, colors, pictures and files.</p><div class="scroll"><table><thead><tr><th scope="col">In the cards</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><kbd>Return</kbd></th><td>Paste</td></tr><tr><th scope="row"><kbd>⇧Return</kbd></th><td>Paste as plain text. On a picture, paste the words in it</td></tr><tr><th scope="row"><kbd>⌥Return</kbd></th><td>Copy without pasting</td></tr><tr><th scope="row"><kbd>⌘1</kbd> to <kbd>⌘9</kbd></th><td>Paste by number</td></tr><tr><th scope="row"><kbd>Space</kbd></th><td>Preview</td></tr><tr><th scope="row"><kbd>⌥P</kbd></th><td>Pin to the front</td></tr><tr><th scope="row"><kbd>⌘E</kbd></th><td>Edit before pasting</td></tr><tr><th scope="row"><kbd>⌥S</kbd></th><td>Pick it, to paste several together</td></tr><tr><th scope="row"><kbd>⌘S</kbd></th><td>Save as a snippet, or edit one</td></tr><tr><th scope="row"><kbd>⌘N</kbd></th><td>New snippet</td></tr><tr><th scope="row"><kbd>⌘Delete</kbd></th><td>Remove</td></tr></tbody></table></div><p>Text that was copied with formatting is edited as its words, and Markdown still becomes lists and bold when pasted. Pictures, files and one-paste passwords can’t be edited.</p></section>
+<section id="several"><h2>Pasting several copies</h2>
+<h3>Together</h3><p>Open the cards and press <kbd>⌥S</kbd>, or ⌘-click, to pick the first one. Then click any others you want. The numbers show the paste order.</p><div class="scroll"><table><thead><tr><th scope="col">With cards picked</th><th scope="col">What it does</th></tr></thead><tbody><tr><th scope="row"><kbd>Return</kbd></th><td>Paste the picks together</td></tr><tr><th scope="row"><kbd>⇧Return</kbd></th><td>Paste plain text, including file paths and words read from pictures</td></tr><tr><th scope="row"><kbd>⌥Return</kbd></th><td>Copy the picks without pasting</td></tr><tr><th scope="row"><kbd>⌘Return</kbd></th><td>Queue the picks to paste one at a time</td></tr><tr><th scope="row"><kbd>Esc</kbd></th><td>Clear the picks</td></tr></tbody></table></div><p>Text alone becomes one block, with each copy on a new line. If an app accepts only one item or one kind of content, queue the picks and press ⌘V for each.</p>
+<h3>One at a time</h3><p>Click the menu bar icon and choose <strong>Paste Copies in Order</strong>. Copy as many things as you need, then press ⌘V once for each. The icon becomes a stack with the number left. To stop early, hold ⌘ and press <kbd>Esc</kbd>.</p></section>
+<section id="snippets"><h2>Snippets</h2>
+<p>Select a card, press <kbd>⌘S</kbd> and give it a name. To write one from nothing, press <kbd>⌘N</kbd>.</p><ul><li>A snippet stays at the front. A history limit never removes it.</li><li>Clear History leaves it alone unless you tick the box to delete pinned items too.</li><li>Search finds it by its name as well as its words.</li><li>One written with dashes and asterisks arrives as a real list in Word, and as rich text in Mail.</li></ul></section>
+<section id="rules"><h2>Rules and tidying</h2>
+<p>In <strong>Settings &gt; Formatting</strong>, choose rich text, Markdown or clean plain text for any app.</p><p>Removing tracking codes and invisible characters is on from the start. You can also trim extra blank space, and make quotes all straight or all curly. Set these for every app, or differently for one.</p><p>With <strong>Keep original format</strong>, DweckPaste tidies plain text, HTML and URLs. Rich text and web archives stay intact, so an app that reads those may still show the original text.</p></section>
+<section id="updates"><h2>Updating and removing</h2>
+<p>DweckPaste looks for a new version once a day. When a dot appears on its icon, open the menu and choose <strong>Update to…</strong>. To look right now, choose <strong>Check for Updates…</strong>.</p><p>Version 0.1.7 and older can’t update themselves. For those, quit DweckPaste, <a href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg">download it again</a>, and choose Replace when you drag it to Applications.</p><p>To remove it, quit and drag it to the Trash. Your history is in <code>~/Library/Application Support/DweckPaste</code>, so delete that folder too if you want it gone.</p></section>
+</div></div>
+</main>
+<footer class="foot on-teal" style="background:var(--teal-deep)">
+<p>DweckPaste is in beta. If something pastes badly, <a href="https://github.com/mattmahowald/DweckPaste/issues">tell us which app</a>.</p>
+<a href="/guide/">Guide</a><a href="/privacy/">Privacy</a><a href="https://github.com/mattmahowald/DweckPaste/releases">Releases</a><a href="https://github.com/mattmahowald/DweckPaste">GitHub</a>
+</footer>
+</body>
+</html>
