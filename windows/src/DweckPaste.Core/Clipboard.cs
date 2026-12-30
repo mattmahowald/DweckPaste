@@ -62,19 +62,23 @@ public static class Flavors
     [
         new(ExcludeFromMonitors, No), new(CanIncludeInHistory, No), new(CanUploadToCloud, No),
     ];
+}
 
-    public static string? Text(this IClipboard c) => c.Data(Text) is { } d ? DecodeText(d) : null;
+/// What is on a clipboard, read as the things the rest of the app works with.
+public static class ClipboardReading
+{
+    public static string? Text(this IClipboard c) => c.Data(Flavors.Text) is { } d ? Flavors.DecodeText(d) : null;
     /// The HTML document on the clipboard, without the offsets Windows puts in front of it.
-    public static string? Html(this IClipboard c) => c.Data(Html) is { } d ? CfHtml.Read(d) : null;
-    public static List<string> Files(this IClipboard c) => c.Data(Files) is { } d ? HDrop.Decode(d) : [];
+    public static string? Html(this IClipboard c) => c.Data(Flavors.Html) is { } d ? CfHtml.Read(d) : null;
+    public static List<string> Files(this IClipboard c) => c.Data(Flavors.Files) is { } d ? HDrop.Decode(d) : [];
 
     /// A password manager marked this copy as one to keep out of clipboard histories.
     /// "Don't upload to the cloud" alone isn't that: plenty of ordinary copies ask for it.
     public static bool IsSensitive(this IClipboard c)
     {
         var formats = c.Formats;
-        if (formats.Contains(ExcludeFromMonitors) || formats.Contains(ViewerIgnore)) return true;
-        return formats.Contains(CanIncludeInHistory) && c.Data(CanIncludeInHistory) is { Length: >= 4 } d && BinaryPrimitives.ReadUInt32LittleEndian(d) == 0;
+        if (formats.Contains(Flavors.ExcludeFromMonitors) || formats.Contains(Flavors.ViewerIgnore)) return true;
+        return formats.Contains(Flavors.CanIncludeInHistory) && c.Data(Flavors.CanIncludeInHistory) is { Length: >= 4 } d && BinaryPrimitives.ReadUInt32LittleEndian(d) == 0;
     }
 }
 
