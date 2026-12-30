@@ -24,6 +24,21 @@ public static class Png
         int w = BinaryPrimitives.ReadInt32BigEndian(d.AsSpan(16)), h = BinaryPrimitives.ReadInt32BigEndian(d.AsSpan(20));
         return w > 0 && h > 0 ? (w, h) : null;
     }
+
+    /// The picture without anything after its last chunk. The clipboard can hand over a little more than was put there,
+    /// and the same picture must always be the same bytes.
+    public static byte[] Trimmed(byte[] d)
+    {
+        if (Size(d) == null) return d;
+        for (long at = 8; at + 12 <= d.Length;)
+        {
+            long next = at + 12 + BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan((int)at));
+            if (next > d.Length) break;
+            if (d.AsSpan((int)at + 4, 4).SequenceEqual("IEND"u8)) return next == d.Length ? d : d[..(int)next];
+            at = next;
+        }
+        return d;
+    }
 }
 
 /// Rules for reading the words in a picture. The reading itself is done by Windows, in the Windows layer.

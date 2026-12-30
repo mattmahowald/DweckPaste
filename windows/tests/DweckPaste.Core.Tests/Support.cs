@@ -12,6 +12,7 @@ public sealed class Checks
 
     public void Check(string name, string got, string want)
     {
+        made++;
         if (got != want) failures.Add($"{name}\n  got:  {Show(got)}\n  want: {Show(want)}");
     }
 
@@ -19,10 +20,13 @@ public sealed class Checks
 
     private static string Show(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t") + "\"";
 
+    private int made;
+
     public static void Run(Action<Checks> body)
     {
         var t = new Checks();
         body(t);
+        Assert.True(t.made > 0, "a run of checks that checked nothing");
         Assert.True(t.failures.Count == 0, string.Join("\n", t.failures));
     }
 }

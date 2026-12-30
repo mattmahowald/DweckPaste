@@ -6,6 +6,15 @@ namespace DweckPaste.Core.Tests;
 /// Ported from the Mac version's PasteCheck: the same inputs must give the same outputs.
 public class ReadingTests
 {
+    /// Every other test leans on this: a case that fails has to fail the test.
+    [Fact]
+    public void AFailedCheckFailsItsTest()
+    {
+        Assert.ThrowsAny<Exception>(() => Checks.Run(t => t.Check("differs", "a", "b")));
+        Assert.ThrowsAny<Exception>(() => Checks.Run(t => t.Yes("false", false)));
+        Assert.ThrowsAny<Exception>(() => Checks.Run(_ => { }));
+    }
+
     private static string Body(string s) => s.Replace("<meta charset=\"utf-8\">", "");
     private static string Md(string s) => Body(HtmlOut.Render(Markdown.Parse(s)));
     private static string Ht(string s) => Body(HtmlOut.Render(Html.Parse(s)));

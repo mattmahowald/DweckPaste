@@ -285,7 +285,7 @@ public sealed class History : IDisposable
 
     private byte[]? PngOn(IClipboard cb, IReadOnlyList<string> formats)
     {
-        if (formats.Contains(Flavors.Png) && cb.Data(Flavors.Png) is { } png) return png;
+        if (formats.Contains(Flavors.Png) && cb.Data(Flavors.Png) is { } png) return Png.Trimmed(png);
         if (pictures == null) return null;
         foreach (var f in new[] { Flavors.DibV5, Flavors.Dib })
             if (formats.Contains(f) && cb.Data(f) is { } dib && pictures.PngFromDib(dib) is { } made) return made;
