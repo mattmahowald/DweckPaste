@@ -161,7 +161,8 @@ struct SimpleView: View {
                         let on = i == model.selected
                         HStack(spacing: 9) {
                             Image(systemName: c.symbol).font(.system(size: 12)).frame(width: 18).foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).accessibilityLabel(c.kindName)
-                            Text(c.firstLine(90)).font(.system(size: 13)).lineLimit(1)
+                            if let n = c.name { Text(n).font(.system(size: 13, weight: .semibold)).lineLimit(1).layoutPriority(1) }
+                            Text(c.firstLine(90)).font(.system(size: 13)).lineLimit(1).opacity(c.name == nil ? 1 : 0.7)
                             Spacer(minLength: 0)
                             if c.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
                         }

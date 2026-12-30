@@ -13,8 +13,10 @@ public struct Clip {
     public var kind = Kind.text
     public var app: String?         // bundle identifier of the app it was copied from
     public var pinned = false
+    public var name: String?        // a snippet's name: a pinned copy that was given one
     public var image: Data?         // the picture itself, only when fetched by id
     public var page: String?        // a link's page title; empty when it has none, nil when not looked up
+    public var words: String?       // the text in a picture; empty when it has none, nil when not read yet
     public var secret = false       // a password: never saved, and its text is left out of lists
     public var length = 0           // full length of the text; lists carry only its beginning
     public init(text: String, html: Data? = nil, rtf: Data? = nil) { self.text = text; self.html = html; self.rtf = rtf; length = text.count }
@@ -35,10 +37,12 @@ public struct Clip {
     public var files: [URL] { kind == .files ? text.split(separator: "\n").map { URL(fileURLWithPath: String($0), isDirectory: $0.hasSuffix("/")) } : [] }
 
     /// First line, short enough for a menu.
-    public var title: String { firstLine(40) }
+    public var title: String { secret ? "Password" : name ?? firstLine(40) }
     public func firstLine(_ max: Int) -> String {
         if secret { return "Password" }
         if kind == .files, let f = files.first { let n = files.count; return f.lastPathComponent + (n > 1 ? " and \(n - 1) more" : "") }
+        // A picture is easier to tell apart by what it says than by its size.
+        if kind == .image, let w = words?.split(whereSeparator: \.isNewline).first { return Clip(text: "Picture: " + w).firstLine(max) }
         let line = text.drop(while: \.isWhitespace).prefix(while: { !$0.isNewline })
         if line.isEmpty { return "(blank)" }
         let p = line.prefix(max)
@@ -117,9 +121,9 @@ public final class History {
         return Store(file: nil)!
     }
 
-    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page"
+    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page, name, words"
     /// For lists: no formatting, and only the start of long texts.
-    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page"
+    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page, name, substr(words, 1, 1500)"
     private static func clip(_ s: OpaquePointer) -> Clip {
         func open(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data } }
         var c = Clip(text: Store.text(s, 1), html: open(Store.data(s, 2)), rtf: open(Store.data(s, 3)))
@@ -129,6 +133,8 @@ public final class History {
         c.pinned = sqlite3_column_type(s, 7) != SQLITE_NULL
         c.length = Int(sqlite3_column_int64(s, 8))
         c.page = sqlite3_column_type(s, 9) == SQLITE_NULL ? nil : Store.text(s, 9)
+        c.name = sqlite3_column_type(s, 10) == SQLITE_NULL ? nil : Store.text(s, 10)
+        c.words = sqlite3_column_type(s, 11) == SQLITE_NULL ? nil : Store.text(s, 11)
         return c
     }
     private func list(_ sql: String, _ args: [Any?]) -> [Clip] { var o: [Clip] = []; store.run(sql, args) { o.append(Self.clip($0)) }; return o }
@@ -148,6 +154,15 @@ public final class History {
     /// What was found at a link: its title and a small picture.
     public func setPage(_ id: Int64, _ title: String, _ image: Data?) {
         store.run("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
+    }
+
+    /// The text read from a picture. Empty means it was looked at and has none, so it isn't read again.
+    public func setWords(_ id: Int64, _ words: String) { store.run("UPDATE clips SET words = ? WHERE id = ? AND kind = 1", [words, id]) }
+    /// Pictures nobody has read yet, newest first.
+    public func unread(_ n: Int) -> [Int64] {
+        var ids: [Int64] = []
+        store.run("SELECT id FROM clips WHERE kind = 1 AND words IS NULL ORDER BY ord DESC LIMIT ?", [n]) { ids.append(Store.id($0)) }
+        return ids
     }
 
     // MARK: Passwords
@@ -177,12 +192,12 @@ public final class History {
     public var current: Clip? { clip(at: position) }
     public func recent(_ n: Int) -> [Clip] { list("SELECT \(Self.columns) FROM clips ORDER BY ord DESC LIMIT ?", [n]) }
 
-    /// Pinned copies, then the newest, that contain every word of `query`. Formatting is left out.
+    /// Pinned copies, then the newest, that contain every word of `query`, in their text, page title or picture. Formatting is left out.
     public func search(_ query: String, limit: Int = 200, pinsFirst: Bool = true) -> [Clip] {
         let words = query.split(whereSeparator: \.isWhitespace).map {
             "%" + $0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
         }
-        let test = words.map { _ in " AND (text LIKE ? ESCAPE '\\' OR page LIKE ? ESCAPE '\\')" }.joined(), args = words.flatMap { [$0, $0] }
+        let test = words.map { _ in " AND (text LIKE ? ESCAPE '\\' OR page LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR words LIKE ? ESCAPE '\\')" }.joined(), args = words.flatMap { [$0, $0, $0, $0] }
         // Passwords go where their time puts them. Searching never looks inside them.
         func mix(_ l: [Clip]) -> [Clip] {
             guard query.allSatisfy(\.isWhitespace) || "password".contains(query.lowercased()) else { return l }
@@ -293,6 +308,27 @@ public final class History {
         store.run("UPDATE clips SET pin = \(on ? "(SELECT coalesce(max(pin), 0) + 1 FROM clips)" : "NULL") WHERE id = ?", [id])
         if !on { trim() }
     }
+    // MARK: Snippets
+
+    /// A snippet is a pinned copy with a name. Naming a copy pins it, so the limit and clearing leave it alone;
+    /// an empty name takes the name off and leaves the pin.
+    public func rename(_ id: Int64, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        store.run("UPDATE clips SET name = ? WHERE id = ?", [n.isEmpty ? nil : n, id])
+        if !n.isEmpty, store.number("SELECT count(*) FROM clips WHERE id = ? AND pin IS NULL", [id]) == 1 { pin(id, true) }
+    }
+    /// Rewords a text copy. Formatting and a link's preview described the old words, so they go.
+    public func setText(_ id: Int64, _ text: String) {
+        store.run("UPDATE clips SET text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL WHERE id = ? AND kind = 0", [text, id])
+    }
+    /// A snippet typed in rather than copied. Returns its id, or nil when it couldn't be stored.
+    @discardableResult
+    public func addSnippet(name: String, text: String) -> Int64? {
+        guard !text.isEmpty, add(Clip(text: text)), let id = latest else { return nil }
+        rename(id, name)
+        return id
+    }
+
     private func recount() { count = store.number("SELECT count(*) FROM clips"); clamp() }
 
     // MARK: Moving about

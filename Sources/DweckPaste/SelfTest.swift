@@ -197,6 +197,54 @@ enum SelfTest {
             Keyboard.trusted = { AXIsProcessTrusted() }
             for c in h.search("") where c.secret { h.delete(c.id) }
             for c in h.recent(99) where c.text.hasPrefix("in order") || c.text.hasPrefix("- one") || c.text.hasPrefix("1. three") || ["copied before", "after the password"].contains(c.text) { h.delete(c.id) }
+            // The words in pictures
+            func picture(_ words: String) -> Data {
+                let i = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in
+                    NSColor.white.setFill(); r.fill()
+                    (words as NSString).draw(at: NSPoint(x: 40, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]); return true
+                }
+                return NSBitmapImageRep(data: i.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+            }
+            func copyPicture(_ p: Data) -> Int64 { let i = NSPasteboardItem(); i.setData(p, forType: .png); pb.clearContents(); pb.writeObjects([i]); wait(0.6); return h.latest! }
+            func read(_ id: Int64) -> String? { for _ in 0..<24 where h.clip(id: id)?.words == nil { wait(0.25) }; return h.clip(id: id)?.words }
+            let png = picture("Marmalade recipe 7731"), shotID = copyPicture(png), pictures = h.count
+            check("a copied picture is kept", h.clip(id: shotID)?.kind == .image)
+            check("its text is read in the background", read(shotID) == "Marmalade recipe 7731")
+            check("a picture without text is settled too", read(m.history.search("Picture 640").first?.id ?? 0) == "")
+            hot(); wait(0.3); m.query = "marmalade 7731"; wait(0.2)
+            check("cards find the picture by its words", m.clips.map(\.id) == [shotID]); shot(b.contentView!, "picture-text-cards")
+            key(kVK_Return, "\r", .shift); check("shift-return gives its text, not the picture", !b.isVisible && pb.string(forType: .string) == "Marmalade recipe 7731" && pb.data(forType: .png) == nil)
+            wait(0.5); check("which adds nothing to the history", h.count == pictures)
+            hot(); wait(0.3); m.query = "marmalade"; key(kVK_Return, "\r"); check("return still gives the picture", !b.isVisible && pb.data(forType: .png) == png)
+            l.model.open(at: nil); l.model.query = "recipe"
+            check("the list finds it too, and names it", l.model.clips.map(\.id) == [shotID] && l.model.clips[0].firstLine(90) == "Picture: Marmalade recipe 7731")
+            l.model.searching = true; offscreen(AnyView(SimpleView(model: l.model) { _ in }), NSSize(width: 420, height: 2 * SimpleView.row + 16 + SimpleView.field), "picture-text-list"); l.model.searching = false; l.model.query = ""
+            check("the menu names it", app.menu(options: false).items.contains { $0.title.hasPrefix("Picture: Marmalade") })
+            d.set(false, forKey: Key.pictureText); let quiet = copyPicture(picture("Quiet gooseberry")); wait(1.5)
+            check("turned off, pictures aren't read", h.clip(id: quiet)?.words == nil && h.search("gooseberry").isEmpty)
+            d.removeObject(forKey: Key.pictureText); check("turned on again, it catches up", read(quiet) == "Quiet gooseberry" && h.search("gooseberry").first?.id == quiet)
+            h.delete(quiet); h.delete(shotID)
+            // Snippets. The window brings this app forward, so these come after everything that needs another app in front.
+            let s = app.snippets
+            hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.text.hasPrefix("Launch plan") }!; let plan = m.clip!.id
+            key(kVK_ANSI_S, "s", .command); wait(0.4)
+            check("command-S opens the snippet window for that card", !b.isVisible && s.isOpen && s.draft?.clip?.id == plan && s.draft?.text.hasPrefix("Launch plan") == true)
+            check("a copy can be saved as it is", s.draft?.canSave == true)
+            s.draft?.name = "Kickoff"; wait(0.3); shot(NSApp.windows.first { $0.title == "Save as Snippet" }!.contentView!, "snippet")
+            s.save(); check("saving names and pins it", !s.isOpen && h.clip(id: plan)?.name == "Kickoff" && h.clip(id: plan)?.pinned == true)
+            m.open(); check("its card is in front, under its name", m.clips[0].id == plan && m.clips[0].name == "Kickoff" && m.clips[0].title == "Kickoff")
+            m.query = "kick"; check("cards find it by name", m.clips.map(\.id) == [plan]); m.query = ""
+            l.model.open(at: nil); l.model.query = "kick"; check("the list finds it by name", l.model.clips.map(\.id) == [plan]); l.model.query = ""
+            hot(); wait(0.3); key(kVK_ANSI_N, "n", .command); wait(0.4)
+            check("command-N starts a new one", !b.isVisible && s.isOpen && s.draft?.clip == nil && s.draft?.canSave == false)
+            s.draft?.name = "Thanks"; check("a new one needs text", s.draft?.canSave == false)
+            s.draft?.text = "Thank you!\n\n- First point\n- Second point"; s.save()
+            let made = h.search("thanks").first
+            check("a snippet made from nothing is kept, pinned", !s.isOpen && made?.name == "Thanks" && made?.pinned == true && made?.text.hasPrefix("Thank you!") == true)
+            s.open(made?.id); s.draft?.name = "Thank-you note"; s.draft?.text = "Thank you so much!"; s.save()
+            check("editing changes its name and words", h.clip(id: made!.id)?.name == "Thank-you note" && h.clip(id: made!.id)?.text == "Thank you so much!" && h.search("thanks").isEmpty)
+            b.choose?(made!.id, .normal); check("choosing a snippet puts it on the clipboard", pb.string(forType: .string) == "Thank you so much!")
+            check("the menu shows the name and can start one", app.menu(options: false).items.contains { $0.title == "Thank-you note" } && app.menu(options: false).items.contains { $0.title == "New Snippet…" })
 
             for t in ["findable pear", "other plum", "untouched", "list a", "list b", "ordinary", "newer", "fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.recent(99).first(where: { $0.text == t }) { h.delete(c.id) } }
             h.pin(h.recent(99).first { $0.text.hasPrefix("The meeting") }!.id, true)

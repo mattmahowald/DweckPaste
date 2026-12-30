@@ -84,6 +84,8 @@ final class Bar: NSPanel {
     /// Several cards to paste one after another.
     var queue: (([Int64]) -> Void)?
     var settings: (() -> Void)?
+    /// Opens the snippet window for one item, or for a new snippet when there is none.
+    var snippet: ((Int64?) -> Void)?
     private lazy var preview = Preview(model)
     private var shortcut: Shortcut?
     private var timer: Timer?
@@ -188,9 +190,10 @@ final class Bar: NSPanel {
     }
     private func mark(_ c: Clip) { if !model.mark(c) { NSSound.beep() }; changed() }
 
-    enum Action { case use(Use), pin, preview, delete, more, mark }
+    enum Action { case use(Use), pin, preview, delete, more, mark, snippet, newSnippet }
     private func act(_ c: Clip, _ a: Action) {
         if case .more = a { model.more(); return }
+        if case .newSnippet = a { hide(); snippet?(nil); return }
         guard let i = model.clips.firstIndex(where: { $0.id == c.id }) else { return }
         model.selected = i
         switch a {
@@ -199,7 +202,8 @@ final class Bar: NSPanel {
         case .preview: model.previewing = true; changed()
         case .delete: model.delete(c.id); changed()
         case .mark: mark(c)
-        case .more: break
+        case .snippet: hide(); snippet?(c.id)
+        case .more, .newSnippet: break
         }
     }
 
@@ -237,6 +241,8 @@ final class Bar: NSPanel {
             if letter == "s", mods == .option, let c = model.clip { mark(c); return true }
             if letter == "c", mods == .command, (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0 { pick(.copy); return true }
             if letter == ",", mods == .command { hide(); settings?(); return true }
+            if letter == "s", mods == .command { if let c = model.clip, !c.secret { hide(); snippet?(c.id) } else { NSSound.beep() }; return true }
+            if letter == "n", mods == .command { hide(); snippet?(nil); return true }
             if mods == .command, editSearch(letter) { return true }
             return holding      // a letter with the shortcut held isn't typing
         }

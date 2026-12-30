@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var history = History(file: Prefs.historyFile, options: Prefs.history)
     lazy var bar = Bar(history: history)
     lazy var simple = SimpleList(history: history)
+    lazy var snippets = SnippetEditor(history: history)
+    lazy var reader = PictureReader(history: history)
     #if DEBUG
     let pb = (ProcessInfo.processInfo.environment["DWECK_SELFTEST"] ?? ProcessInfo.processInfo.environment["DWECK_PICTURES"]) == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
     #else
@@ -53,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self.skipNext { self.skipNext = false; self.updateIcon() }
             if self.stack.active, self.recorded, let id = self.history.latest { self.stack.add(id); self.stackChanged() }
             if self.bar.isVisible { self.bar.model.arrived() }
+            self.reader.wake()
+        }
+        // A picture's text can arrive while a search for it is on screen.
+        reader.done = { [weak self] in
+            guard let self else { return }
+            if self.bar.isVisible { self.bar.model.arrived() }
+            if self.simple.isVisible { self.simple.model.arrived() }
         }
         bar.choose = { [weak self] id, u in self?.use(id, paste: u != .copy && Prefs.d.bool(forKey: Key.panelPastes), plain: u == .plain) }
         simple.choose = { [weak self] id in self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) }
@@ -61,6 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         simple.usual = { [weak self] after in self?.pasteUsual(after: after) }
         simple.escaped = { [weak self] in self?.stopStack() }
         bar.settings = { [weak self] in self?.openSettings() }
+        bar.snippet = { [weak self] id in self?.snippets.open(id) }
+        // Typing a snippet is not pasting into the last app, so a paste there gets the copy as it was made.
+        snippets.opened = { [weak self] in self?.watcher.activated(Bundle.main.bundleIdentifier) }
         recorded = pb.types?.contains(.string) ?? false
         watcher.paused = Prefs.d.bool(forKey: Key.paused)
         applyPrefs()
@@ -112,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if item.isVisible != show { item.isVisible = show }     // setting it saves a default, which calls back here
             updateIcon()
             if wanted != active && !pasting { register(wanted) }
+            reader.wake()
         }
     }
 
@@ -225,7 +238,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func use(_ id: Int64, paste: Bool, plain: Bool = false, after delay: Double = 0.15) {
-        guard let c = history.clip(id: id) else { return }
+        guard var c = history.clip(id: id) else { return }
+        // As plain text, a picture is the words in it. One without any stays a picture.
+        if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t) }
         watcher.noticeCopy()
         watcher.place(c, plain: plain)
         recorded = true; current = id
@@ -299,6 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             add(menu, "Show All…", #selector(openBar), "f")
             add(menu, "Clear History…", #selector(clearHistory))
         }
+        add(menu, "New Snippet…", #selector(newSnippet))
         add(menu, "Pause History", #selector(pauseHistory)).state = Prefs.d.bool(forKey: Key.historyPaused) ? .on : .off
         add(menu, "Skip the Next Copy", #selector(skipOne)).state = skipNext ? .on : .off
         let queued = waiting().count
@@ -345,6 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func id(_ s: NSMenuItem) -> Int64 { s.representedObject as? Int64 ?? 0 }
     @objc private func openBar() { bar.open() }
+    @objc private func newSnippet() { snippets.open(nil) }
 
     @objc private func chooseClip(_ s: NSMenuItem) { use(id(s), paste: Prefs.d.bool(forKey: Key.menuPastes) != swapped) }
     @objc private func pasteClip(_ s: NSMenuItem) { use(id(s), paste: true) }
