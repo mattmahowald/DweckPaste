@@ -7,8 +7,11 @@ public final class Watcher {
     private let rule: (String?) -> Format
     /// Called for each new copy, before anything is converted.
     public var onCopy: (() -> Void)?
+    /// Clean-ups for a paste into `front` of words that came from `origin`. None until the app says otherwise.
+    public var cleanups: (_ front: String?, _ origin: String?) -> Cleanups = { _, _ in .none }
     public private(set) var front: String?      // active app
     private var source: String?                 // app the current copy came from
+    private var origin: String?                 // app its words came from, which a remembered copy keeps
     private var seen: Int
     private var manual = false                  // chosen from the menu: keep until the next copy
     public var paused = false { didSet { paused ? pause() : prepare() } }
@@ -18,12 +21,12 @@ public final class Watcher {
         clip = ClipSession(pb); seen = pb.changeCount
     }
 
-    public var converted: Bool { clip.isOurs && clip.current != .original }
+    public var converted: Bool { clip.changed }
 
     public func noticeCopy() {
         guard pb.changeCount != seen else { return }
         seen = pb.changeCount
-        if !clip.isOurs { source = front; manual = false; onCopy?() }
+        if !clip.isOurs { source = front; origin = front; manual = false; onCopy?() }
     }
 
     public func activated(_ id: String?) {
@@ -38,14 +41,14 @@ public final class Watcher {
         noticeCopy()
         guard !paused, !manual else { return }
         // Pasting back where it came from needs no help.
-        clip.apply(front == source ? .original : rule(front))
+        if front == source { clip.apply(.original) } else { clip.apply(rule(front), cleanups: cleanups(front, origin)) }
         seen = pb.changeCount
     }
 
     @discardableResult
     public func convertNow(_ f: Format) -> Bool {
         noticeCopy()
-        manual = clip.apply(f)
+        manual = clip.apply(f, cleanups: cleanups(front, origin))
         seen = pb.changeCount
         return manual
     }
@@ -69,7 +72,7 @@ public final class Watcher {
             pb.writeObjects([i])
         }
         seen = pb.changeCount
-        source = nil; manual = plain
+        source = nil; origin = c.app; manual = plain
         prepare()
     }
 

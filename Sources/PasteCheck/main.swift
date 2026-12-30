@@ -294,6 +294,38 @@ do {
     let l = History(file: nil); l.add(Clip(text: "https://a.com")); l.setPage(l.latest!, "Lovely Title", nil)
     yes("found by page title", l.search("lovely").count == 1 && l.search("lovely")[0].page == "Lovely Title" && l.search("a.com lovely").count == 1)
 }
+// The words in pictures
+do {
+    /// White paper with a few lines of black text, as a screenshot of a document would be.
+    func page(_ lines: [String]) -> Data {
+        let w = 900, h = 120 * lines.count + 60
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); NSColor.white.setFill(); NSRect(x: 0, y: 0, width: w, height: h).fill()
+        for (i, l) in lines.enumerated() { (l as NSString).draw(at: NSPoint(x: 40, y: h - 120 * (i + 1)), withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]) }
+        NSGraphicsContext.current = nil
+        return r.representation(using: .png, properties: [:])!
+    }
+    let shot = page(["Quarterly invoice 4471", "Due on Thursday"]), read = PictureText.read(shot)
+    check("reads a picture's text, line by line", read, "Quarterly invoice 4471\nDue on Thursday")
+    yes("a picture without text, or not a picture", PictureText.read(page([])).isEmpty && PictureText.read(Data("junk".utf8)).isEmpty)
+    check("languages Vision can read, in the user's order", PictureText.usable(["fr-CA", "en-GB", "xx-XX", "en-AU", "de-DE"], among: ["en-US", "fr-FR", "de-DE"]).joined(separator: ","), "fr-FR,en-US,de-DE")
+
+    let f = dir.appendingPathComponent("words.db"); var o: History? = History(file: f)
+    o!.add(Clip(text: "an invoice in words")); o!.add(Clip(image: shot)!); o!.add(Clip(image: page([]))!)
+    let blank = o!.clip(at: 0)!.id, id = o!.clip(at: 1)!.id
+    yes("not found before it is read", o!.search("quarterly").isEmpty && o!.clip(id: id)!.words == nil)
+    check("unread pictures, newest first", "\(o!.unread(9))", "\([blank, id])")
+    o!.setWords(id, read); o!.setWords(blank, "")
+    let hit = o!.search("thursday QUARTERLY")
+    yes("found by its words", hit.count == 1 && hit[0].id == id && hit[0].kind == .image && o!.search("invoice").count == 2 && o!.search("4471 zzz").isEmpty)
+    check("named by its first line", "\(hit[0].title) | \(o!.clip(id: blank)!.title)", "Picture: Quarterly invoice 4471 | Picture 900 × 60")
+    yes("nothing is read twice", o!.unread(9).isEmpty && o!.clip(id: blank)!.words == "")
+    o = nil; o = History(file: f)
+    yes("words are saved with the history", o!.search("quarterly").first?.id == id && o!.clip(id: id)!.words == read && o!.clip(id: id)!.image == shot && o!.unread(9).isEmpty)
+    let again = Clip(image: shot)!; o!.add(again); yes("copying it again keeps its words", o!.count == 3 && o!.clip(at: 0)!.words == read)
+    let wt = Watcher(pb, front: "word") { _ in .word }
+    wt.place(Clip(text: o!.clip(id: id)!.words!), plain: true); check("its text goes out as plain text", pb.string(forType: .string) ?? "", read)
+}
 // A 0.1.2 history opens in later versions
 do {
     let f = dir.appendingPathComponent("v13.db"); var db: OpaquePointer?
@@ -302,8 +334,53 @@ do {
     sqlite3_close(db)
     let o = History(file: f); o.add(Clip(text: "z"))
     yes("0.1.2 history carried over", o.search("").map(\.text) == ["z", "newer", "old"] && o.clip(at: 2)!.kind == .text && o.clip(at: 2)!.date == Date(timeIntervalSince1970: 5))
+    yes("and gains what later versions add", o.clip(at: 2)!.words == nil && o.search("old").count == 1 && o.unread(9).isEmpty)
     sqlite3_open(f.path, &db)
     yes("0.1.2 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, html, rtf) VALUES (9, 1, 'q', NULL, NULL)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
+}
+
+// Snippets: pinned copies with a name
+do {
+    let f = dir.appendingPathComponent("snip.db")
+    var s: History? = History(file: f)
+    func names(_ q: String = "") -> String { s!.search(q).map { $0.name ?? "-" }.joined(separator: ",") }
+    for t in ["one", "two", "three"] { s!.add(Clip(text: t, html: Data("<b>\(t)</b>".utf8))) }
+    let sig = s!.addSnippet(name: " Sign-off ", text: "Best,\n\n- **Sam**\n- Acme")!
+    check("a new snippet is pinned, named and in front", "\(names()) \(s!.search("")[0].pinned) \(s!.pinned)", "Sign-off,-,-,- true 1")
+    check("found by name, by words, and by both", "\(s!.search("sign-OFF").count)\(s!.search("acme").count)\(s!.search("sign acme").count)\(s!.search("zzz").count)", "1110")
+    yes("the plain list finds it by name too", s!.search("sign", pinsFirst: false).map(\.name) == ["Sign-off"])
+    yes("nothing to add without text", s!.addSnippet(name: "empty", text: "") == nil)
+    let two = s!.search("two")[0].id
+    s!.rename(two, "Second"); yes("naming a copy pins it and keeps its formatting", s!.clip(id: two)!.pinned && s!.clip(id: two)!.html != nil && names() == "Sign-off,Second,-,-")
+    s!.setText(two, "two, reworded"); let c2 = s!.clip(id: two)!
+    check("rewording keeps the name and drops the old formatting", "\(c2.text) \(c2.name ?? "-") \(c2.html == nil)", "two, reworded Second true")
+    check("title is the name", "\(c2.title)|\(c2.firstLine(40))", "Second|two, reworded")
+    s!.options.limit = 1; check("the limit spares snippets", names(), "Sign-off,Second,-"); s!.options.limit = 0
+    for i in 0..<5 { s!.add(Clip(text: "later \(i)")) }
+    s!.clear(); check("clearing spares snippets", "\(names()) \(s!.count)", "Sign-off,Second 2")
+    s = nil; s = History(file: f)
+    check("still there after reopening", "\(names()) \(s!.clip(id: sig)!.text.hasPrefix("Best,")) \(s!.search("")[0].pinned)", "Sign-off,Second true true")
+    s!.rename(two, ""); yes("an empty name takes the name off, not the pin", s!.clip(id: two)!.name == nil && s!.clip(id: two)!.pinned)
+    s!.pin(sig, false); yes("unpinned, it keeps its name but the limit applies again", s!.clip(id: sig)!.name == "Sign-off" && !s!.clip(id: sig)!.pinned)
+    s!.rename(sig, "Sign-off")
+    // Pasting one goes through the same rules as any copy.
+    let ws = Watcher(pb, front: "word") { ["word": .word, "mail": .rich][$0 ?? ""] ?? .original }
+    ws.place(s!.clip(id: sig)!); yes("pastes into word as a real list", ws.converted && pb.string(forType: .rtf)!.contains("\\ls1"))
+    ws.activated("mail"); yes("and into mail as rich text", ws.clip.current == .rich && pb.string(forType: .html)!.contains("<li><strong>Sam</strong></li>"))
+    ws.activated("terminal"); check("and untouched where there is no rule", pb.string(forType: .string)!, "Best,\n\n- **Sam**\n- Acme")
+    s!.delete(sig); check("deleting is the way to remove one", names(), "-")
+}
+// A 0.1.5 history, from before snippets had names, keeps its pins
+do {
+    let f = dir.appendingPathComponent("v15.db"); var db: OpaquePointer?
+    sqlite3_open(f.path, &db)
+    sqlite3_exec(db, "CREATE TABLE clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB, kind INTEGER NOT NULL DEFAULT 0, app TEXT, pin INTEGER, thumb BLOB, data BLOB, page TEXT); CREATE UNIQUE INDEX clips_ord ON clips(ord); CREATE INDEX clips_pin ON clips(pin) WHERE pin IS NOT NULL; INSERT INTO clips(ord, at, text, pin) VALUES (1, 5, 'kept', 1), (2, 6, 'plain', NULL), (3, 7, 'also kept', 2)", nil, nil, nil)
+    sqlite3_close(db)
+    let o = History(file: f)
+    check("0.1.5 pins carried over, unnamed", o.search("").map { "\($0.text):\($0.pinned):\($0.name ?? "-")" }.joined(separator: " "), "kept:true:- also kept:true:- plain:false:-")
+    o.rename(o.search("")[0].id, "Old pin"); check("and can be named", o.search("old pin").map(\.text).joined(), "kept")
+    sqlite3_open(f.path, &db)
+    yes("0.1.5 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, pin) VALUES (9, 1, 'q', 3)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
 }
 
 // Encrypted on disk
@@ -446,7 +523,147 @@ check("placing is not a new copy", "\(copies)", "0")
 put([.string: "- z"]); w.activated("word"); check("real copy counted once", "\(copies)", "1")
 w.forget("- z"); yes("forget empties clipboard", pb.string(forType: .string) == nil && !w.converted)
 w.activated("slack"); w.activated("word"); yes("stays empty", pb.string(forType: .string) == nil)
+// Pasting in order, and several copies as one
+do {
+    var s = PasteStack()
+    s.add(1); yes("nothing waits before it is started", s.ids.isEmpty && !s.active)
+    s.start(); for i in [3, 1, 2, 1] as [Int64] { s.add(i) }
+    check("oldest first, each once", "\(s.ids)", "[3, 1, 2]")
+    s.remove(3); check("then the next", "\(s.next!) \(s.active)", "1 true")
+    s.remove(2); s.remove(9); check("one taken out of turn leaves the rest in order", "\(s.ids)", "[1]")
+    s.add(7); s.remove(1); check("a copy made meanwhile joins the end", "\(s.next!)", "7")
+    s.remove(7); yes("the last one ends it", !s.active && s.next == nil)
+    s.add(8); yes("and nothing more is collected", s.ids.isEmpty)
+    s.start(); s.add(4); s.stop(); yes("stopping empties it", s.ids.isEmpty && !s.active)
+
+    let list = Clip(text: "- a\n- b\n"), steps = Clip(text: "1. c\n2. d"), words = Clip(text: "2 * 3")
+    var pw = Clip(text: "hunter2"); pw.secret = true
+    let file = Clip(files: [URL(fileURLWithPath: "/tmp/a.txt")])
+    check("joined by a line break, in the order given", Clip.merged([steps, list, words])!.text, "1. c\n2. d\n- a\n- b\n2 * 3")
+    yes("plain copies stay plain", Clip.merged([list, steps])!.html == nil)
+    check("passwords and files are left out", Clip.merged([list, pw, file, words])!.text, "- a\n- b\n2 * 3")
+    yes("nothing left, nothing made", Clip.merged([pw, file]) == nil && Clip.merged([]) == nil)
+    let rich = Clip(text: "Title\nx", html: Data("<p><b>Title</b></p><ul><li>x</li></ul>".utf8))
+    let office = Clip(text: "- kept as typed", html: Data("<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><p>- kept as typed</p></html>".utf8))
+    check("each part keeps its own formatting", body(String(decoding: Clip.merged([rich, steps, words, office])!.html!, as: UTF8.self)),
+          "<p><strong>Title</strong></p><ul><li>x</li></ul><ol><li>c</li><li>d</li></ol><p>2 * 3</p><p>- kept as typed</p>")
+    check("and its plain text", Clip.merged([rich, steps])!.text, "Title\nx\n1. c\n2. d")
+
+    w.activated("word"); w.place(Clip.merged([list, steps])!)
+    yes("a block of Markdown copies becomes Word lists", now() == "word" && pb.string(forType: .rtf)!.contains("\\ls1") && pb.string(forType: .rtf)!.contains("\\ls2"))
+    w.place(Clip.merged([rich, steps])!); yes("so does a block with rich parts", now() == "word" && pb.string(forType: .rtf)!.contains("\\ls2"))
+    w.activated("terminal"); w.place(Clip.merged([list, steps])!); check("the block is left alone where there is no rule", pb.string(forType: .string)!, "- a\n- b\n1. c\n2. d")
+
+    let h = History(file: nil); h.options.passwords = .once
+    h.add(Clip(text: "first")); let first = h.latest!
+    put([.string: "hunter2", .init("org.nspasteboard.ConcealedType"): ""]); h.record(pb); let secret = h.latest!
+    h.add(Clip(text: "second", html: Data("<b>second</b>".utf8))); let second = h.latest!
+    let shown = h.listed([second, 999, secret, first])
+    check("listed in the order asked, without the missing", shown.map(\.title).joined(separator: ","), "second,Password,first")
+    yes("with nothing of the password", shown[1].text.isEmpty && shown[0].html == nil)
+}
 pb.releaseGlobally()
+
+// Clean-ups: tracking parameters
+let strip = Cleanups.withoutTrackers
+check("trackers go", strip("https://x.org/a?utm_source=news&id=7&fbclid=AbC#top"), "https://x.org/a?id=7#top")
+check("only trackers", strip("https://x.org/a?utm_source=news&utm_medium=email&gclid=1"), "https://x.org/a")
+check("only trackers, fragment kept", strip("https://x.org/?UTM_Campaign=a#part"), "https://x.org/#part")
+check("order and encoding kept", strip("https://x.org/s?q=a%20b+c&utm_term=x&page=2&&e="), "https://x.org/s?q=a%20b+c&page=2&&e=")
+for same in ["https://x.org/a?utm=1&utmost=2&my_utm_source=3&utm_=4", "https://x.org/a?ref=home&source=mail&si=abc&id=fbclid&next=utm_source",
+             "https://x.org/a?gclid_backup=1&fbclidx=2&xgclid=3", "https://x.org/utm_source=a/fbclid?id=1", "https://x.org/a#section?utm_source=a",
+             "https://x.org/a?redirect=https%3A%2F%2Fy.org%2F%3Futm_source%3Da", "ftp://x.org/a?utm_source=a", "mailto:a@b.c?utm_source=a", "utm_source=a&b=2", "https://x.org/a"] {
+    check("left alone: \(same)", strip(same), same)
+}
+let links = Cleanups(trackers: true)
+check("links in a sentence", links.apply("See https://x.org/a?utm_source=a&b=1, or (https://y.org/?fbclid=2). Then <https://z.org/p?gclid=3>!"),
+      "See https://x.org/a?b=1, or (https://y.org/). Then <https://z.org/p>!")
+check("markdown link", links.apply("[a](https://x.org/w_(b)?utm_source=a) and https://x.org/?b=(1)&utm_id=2"), "[a](https://x.org/w_(b)) and https://x.org/?b=(1)")
+let fenced = "Run:\n```\ncurl \"https://x.org/a?utm_source=a\" “x”\u{A0}\n\n\n\n```\nand `https://x.org/?utm_source=b` or https://x.org/?utm_source=c"
+check("code keeps its links", links.apply(fenced), fenced.replacingOccurrences(of: "?utm_source=c", with: ""))
+check("unclosed code block is all code", links.apply("```\nhttps://x.org/?utm_source=a"), "```\nhttps://x.org/?utm_source=a")
+check("tildes and longer fences", links.apply("~~~~\nhttps://x.org/?gclid=1\n~~~\nhttps://x.org/?gclid=2\n~~~~\nhttps://x.org/?gclid=3"), "~~~~\nhttps://x.org/?gclid=1\n~~~\nhttps://x.org/?gclid=2\n~~~~\nhttps://x.org/")
+
+// Clean-ups: invisible characters
+let unseen = Cleanups(invisibles: true)
+check("zero-width and non-breaking", unseen.apply("a\u{200B}b\u{FEFF} c\u{A0}d\u{202F}e\u{2060}f\u{AD}g\u{200D}h"), "ab c d efgh")
+for same in ["👩\u{200D}💻 and 👨\u{200D}👩\u{200D}👧", "می\u{200C}خواهم", "क्\u{200D}ष", "tab\there  two  spaces\n\nline", "em\u{2003}space and ideographic\u{3000}space"] {
+    check("left alone: \(same)", unseen.apply(same), same)
+}
+check("code keeps them", unseen.apply("x\u{A0}y `a\u{A0}b` ``c\u{200B}`d``\n```\ne\u{A0}f\n```"), "x y `a\u{A0}b` ``c\u{200B}`d``\n```\ne\u{A0}f\n```")
+
+// Clean-ups: quotes
+check("straighten", Cleanups(quotes: .straight).apply("“It’s” ‘so’ „low“ «kept» 5′ 2″"), "\"It's\" 'so' \"low\" «kept» 5′ 2″")
+check("curl", Cleanups(quotes: .curly).apply("\"It's\" a 'test' (\"x\") \"'nested'\" rock 'n' roll—\"dash\""), "“It’s” a ‘test’ (“x”) “‘nested’” rock ‘n’ roll—“dash”")
+let codeQuotes = "Say \"hi\" with `print(\"hi\")`:\n```py\nprint(\"it's\")\n```\n“done”"
+check("curl leaves code", Cleanups(quotes: .curly).apply(codeQuotes), "Say “hi” with `print(\"hi\")`:\n```py\nprint(\"it's\")\n```\n“done”")
+check("straighten leaves code", Cleanups(quotes: .straight).apply("“a” `“b”`\n```\n‘c’\n```"), "\"a\" `“b”`\n```\n‘c’\n```")
+check("already curly stays", Cleanups(quotes: .curly).apply("“It’s”"), "“It’s”")
+
+// Clean-ups: blank space
+let tidy = Cleanups(spacing: true)
+check("trim and collapse", tidy.apply("\n\n  Hello  there \n\n\n \t\nNext\n\nLast  \n\n"), "Hello  there \n\nNext\n\nLast")
+check("code block spacing kept", tidy.apply("a\n\n\n```\nx\n\n\n  y  \n```\n\n\n"), "a\n\n```\nx\n\n\n  y  \n```")
+check("indented block keeps its shape", tidy.apply("\n    one\n    two\n"), "    one\n    two")
+check("single line", tidy.apply("  one  "), "one")
+check("only blank", tidy.apply(" \n\t\n"), "")
+check("inner spaces and single blank lines stay", tidy.apply("a  b\n\n  c\nd"), "a  b\n\n  c\nd")
+check("nothing asked, nothing done", Cleanups.none.apply(" “a”\u{A0}https://x.org/?utm_source=a\n\n\n"), " “a”\u{A0}https://x.org/?utm_source=a\n\n\n")
+yes("standard is the two safe ones", Cleanups.standard == Cleanups(trackers: true, invisibles: true))
+
+// Clean-ups on understood copies and on HTML
+let every = Cleanups(trackers: true, invisibles: true, spacing: true, quotes: .curly)
+// The readers already turn non-breaking spaces into ordinary ones, so code is checked with a zero-width space.
+let rich = Markdown.parse("# \"Plan\"\u{200B}\n\nSee [the\u{A0}site](https://x.org/?utm_source=a&p=1) and `\"code\"\u{200B}x` then **\"bold\"** https://y.org/?fbclid=1\n\n- it's\n\n```\n\"q\" https://x.org/?utm_source=a\u{200B}\n```")
+check("blocks", TextOut.markdown(every.apply(rich)), "# “Plan”\n\nSee [the site](https://x.org/?p=1) and `\"code\"\u{200B}x` then **“bold”** https://y.org/\n\n- it’s\n\n```\n\"q\" https://x.org/?utm_source=a\u{200B}\n```")
+yes("blocks untouched without clean-ups", Cleanups.none.apply(rich) == rich)
+check("table and quote", TextOut.markdown(every.apply(Markdown.parse("> \"a\"\n\n| \"h\" |\n|---|\n| x\u{A0}y |"))), "> “a”\n\n| “h” |\n| --- |\n| x y |")
+let page = "<meta charset='utf-8'><p style=\"color:red\" title='a > b'>Tom&nbsp;&amp; \"Jerry\" &eacute;&#8203; <a class=x href=\"https://x.org/?utm_source=a&amp;p=1\">go&nbsp;now</a></p><!-- \"c\"&nbsp; --><pre>\"p\"&nbsp;https://x.org/?utm_source=a</pre><p><code>&nbsp;\"c\"</code> it's</p><style>p::before { content: \"x\" }</style>"
+check("html", every.apply(html: page), "<meta charset='utf-8'><p style=\"color:red\" title='a > b'>Tom &amp; &#8220;Jerry&#8221; &eacute; <a class=x href=\"https://x.org/?p=1\">go now</a></p><!-- \"c\"&nbsp; --><pre>\"p\"&nbsp;https://x.org/?utm_source=a</pre><p><code>&nbsp;\"c\"</code> it&#8217;s</p><style>p::before { content: \"x\" }</style>")
+check("html left alone when clean", every.apply(html: "<p>Caf&eacute; &copy; 2026 &amp; <b>on</b></p>"), "<p>Caf&eacute; &copy; 2026 &amp; <b>on</b></p>")
+check("html links only", links.apply(html: "<a href='https://x.org/?gclid=1'>“x”&nbsp;https://x.org/?a=1&amp;gclid=2</a>"), "<a href='https://x.org/'>&#8220;x&#8221;&#160;https://x.org/?a=1</a>")
+
+// Clean-ups on the clipboard
+let cpb = NSPasteboard(name: .init("dweckpaste.check.clean"))
+func cput(_ d: [NSPasteboard.PasteboardType: String]) { cpb.clearContents(); for (k, v) in d { cpb.setString(v, forType: k) } }
+func ctext() -> String { cpb.string(forType: .string) ?? "nil" }
+var tidyWith = Cleanups.standard
+let cw = Watcher(cpb, front: "chat") { ["word": .word, "notes": .markdown][$0 ?? ""] ?? .original }
+cw.cleanups = { _, origin in origin == "passwords" ? .none : tidyWith }
+let dirty = "See\u{A0}https://x.org/?utm_source=a\u{200B}"
+cput([.string: dirty]); cw.activated("terminal"); check("tidied for an app without a rule", ctext(), "See https://x.org/"); yes("counts as changed", cw.converted && cw.clip.current == .original)
+cw.activated("chat"); check("exact again where it was copied", ctext(), dirty); yes("and not marked as changed", !cw.converted)
+cw.activated("terminal"); cw.restoreNow(); check("restore gives the copy back", ctext(), dirty)
+cput([.string: "Nothing to do"]); let before = cpb.changeCount; cw.activated("terminal"); cw.activated("mail"); yes("clean copy is not rewritten", cpb.changeCount == before && !cw.converted)
+cput([.string: "- one\u{A0}“a”\n- https://x.org/?fbclid=1"]); cw.activated("notes"); check("tidied before converting", ctext(), "- one “a”\n- https://x.org/")
+tidyWith = Cleanups(quotes: .straight); cw.activated("terminal"); check("each app gets its own clean-ups", ctext(), "- one\u{A0}\"a\"\n- https://x.org/?fbclid=1")
+tidyWith = .none; cw.activated("mail"); check("none asked, exact copy", ctext(), "- one\u{A0}“a”\n- https://x.org/?fbclid=1"); tidyWith = .standard
+cput([.string: "a\u{A0}b", .html: "<p>a&nbsp;<b>b</b></p>", .rtf: "{\\rtf1 a b}"]); cw.activated("terminal")
+yes("rich copy keeps its formatting", ctext() == "a b" && cpb.string(forType: .html) == "<p>a <b>b</b></p>" && cpb.string(forType: .rtf) == "{\\rtf1 a b}")
+cput([.string: "pw\u{A0}1\u{200B}", .init("org.nspasteboard.ConcealedType"): ""]); cw.activated("mail"); yes("password untouched", ctext() == "pw\u{A0}1\u{200B}" && !cw.converted)
+cw.activated("passwords"); cput([.string: "pw\u{A0}2"]); cw.noticeCopy(); cw.activated("terminal"); check("password app's copy untouched", ctext(), "pw\u{A0}2")
+cw.activated("chat"); cput([.string: "x\u{A0}y", .html: "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><p>x&nbsp;y</p>"]); cw.activated("terminal"); check("office copy untouched", ctext(), "x\u{A0}y")
+cput([.string: "/tmp/a\u{A0}b", .fileURL: "file:///tmp/a%C2%A0b"]); cw.activated("mail"); check("file untouched", ctext(), "/tmp/a\u{A0}b")
+cput([.string: "https://x.org/?utm_source=a", .png: "not really a picture"]); cw.activated("terminal"); check("picture untouched", ctext(), "https://x.org/?utm_source=a")
+var kept = Clip(text: "old\u{A0}copy https://x.org/?gclid=1"); kept.app = "chat"
+cw.place(kept); check("remembered copy tidied as it is pasted", ctext(), "old copy https://x.org/"); check("the remembered copy itself is as copied", kept.text, "old\u{A0}copy https://x.org/?gclid=1")
+cw.place(kept, plain: true); check("plain paste is exact", ctext(), kept.text)
+var pw = Clip(text: "pw\u{A0}3"); pw.secret = true; cw.place(pw); check("remembered password untouched", ctext(), "pw\u{A0}3")
+kept.app = "passwords"; cw.place(kept); check("so is anything from a password app", ctext(), kept.text)
+let ch = History(file: nil); cw.activated("chat"); cput([.string: dirty]); cw.noticeCopy(); ch.record(cpb); cw.activated("terminal")
+yes("history keeps what was copied, and skips the tidied version", ctext() != dirty && !ch.record(cpb) && ch.recent(9).map(\.text) == [dirty])
+cpb.releaseGlobally()
+
+// Editing an item
+ch.add(Clip(text: "- a\n- b", html: Data("<ul><li>a</li><li>b</li></ul>".utf8), rtf: Data("{\\rtf1}".utf8))); let edited = ch.latest!
+yes("unchanged text keeps its formatting", ch.setText(edited, "- a\n- b") && ch.clip(id: edited)?.html != nil)
+yes("edited text replaces it, without the old formatting", ch.setText(edited, "- a\n- c") && ch.clip(id: edited)?.text == "- a\n- c" && ch.clip(id: edited)?.html == nil && ch.clip(id: edited)?.rtf == nil)
+yes("stays where it was", ch.recent(9).map(\.text) == ["- a\n- c", dirty] && ch.search("c").first?.id == edited)
+yes("blank edit refused", !ch.setText(edited, "") && ch.clip(id: edited)?.text == "- a\n- c")
+ch.add(Clip(files: [URL(fileURLWithPath: "/tmp/a.txt")])); yes("files can't be edited", !ch.setText(ch.latest!, "x") && ch.clip(id: ch.latest!)?.text == "/tmp/a.txt")
+ch.options.passwords = .once; cput([.string: "pw", .init("org.nspasteboard.ConcealedType"): ""]); ch.record(cpb)
+yes("passwords can't be edited", ch.isSecret(ch.latest) && !ch.setText(ch.latest!, "x") && ch.clip(id: ch.latest!)?.text == "pw")
+cpb.releaseGlobally()
 
 // Never hang or crash on broken input
 for s in ["<", "<a", "<p", "&", "&#99999999;", "</p>", "<ul>", "<li><li>", "<!--", "<script>", "**", "[", "[a](", "```", "|", "|\n|-|", "- ", ">", "\\", "*a **b*", "<b>x</i>"] {

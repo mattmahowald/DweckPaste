@@ -8,7 +8,7 @@ enum Key {
     static let allowBlank = "allowBlank", save = "saveHistory", askClear = "askBeforeClearing"
     static let icon = "menuIcon", hideIcon = "hideIcon"
     static let release = "onRelease", media = "keepMedia", ignored = "ignoredApps", historyPaused = "historyPaused"
-    static let simple = "simpleShortcut", passwords = "passwords", previews = "linkPreviews"
+    static let simple = "simpleShortcut", passwords = "passwords", previews = "linkPreviews", pictureText = "pictureText"
     static let shortcuts = [shortcut, simple]
 }
 
@@ -18,10 +18,10 @@ enum MenuClicks: String, CaseIterable {
     var title: String {
         switch self {
         case .none: return "Nothing special"
-        case .rightOptions: return "Right-click shows item options"
-        case .shiftOptions: return "Shift-click shows item options"
-        case .rightOptionsShiftSwaps: return "Right-click: options. Shift-click: swap paste and copy"
-        case .shiftOptionsRightSwaps: return "Shift-click: options. Right-click: swap paste and copy"
+        case .rightOptions: return "Right-click: options"
+        case .shiftOptions: return "Shift-click: options"
+        case .rightOptionsShiftSwaps: return "Right-click: options, Shift-click: swap"
+        case .shiftOptionsRightSwaps: return "Shift-click: options, Right-click: swap"
         }
     }
 }
@@ -34,7 +34,7 @@ enum Prefs {
         Key.ignoreLarge: true, Key.allowBlank: false, Key.save: true, Key.askClear: true,
         Key.icon: "list.bullet.clipboard", Key.hideIcon: false, Key.release: Release.moved.rawValue, Key.media: true,
         Key.ignored: [String](),
-        Key.shortcut: Shortcut.cards.stored, Key.simple: Shortcut.paste.stored, Key.passwords: HistoryOptions.Passwords.once.rawValue, Key.previews: true,
+        Key.shortcut: Shortcut.cards.stored, Key.simple: Shortcut.paste.stored, Key.passwords: HistoryOptions.Passwords.once.rawValue, Key.previews: true, Key.pictureText: true,
     ]
     static func register() {
         d.register(defaults: defaults)

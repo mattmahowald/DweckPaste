@@ -13,18 +13,32 @@ final class BarModel: ObservableObject {
     @Published var selected = 0
     @Published var previewing = false
     @Published var searching = false        // the simple list's search field is showing
+    /// When set, the list is just these copies in this order: the ones waiting to be pasted one after another.
+    private(set) var only: [Int64]?
+    /// Cards picked to be pasted together, in the order they were picked.
+    @Published private(set) var marked: [Int64] = []
     init(_ h: History, pinsFirst: Bool = true) { history = h; self.pinsFirst = pinsFirst }
 
     var clip: Clip? { clips.indices.contains(selected) ? clips[selected] : nil }
-    func reload() { clips = history.search(query, limit: limit, pinsFirst: pinsFirst) }
+    func reload() { clips = only.map(history.listed) ?? history.search(query, limit: limit, pinsFirst: pinsFirst) }
+
+    /// Adds a card to the ones to paste together, or takes it out again. False when it can't be joined to others:
+    /// only text can, and a password never is.
+    func mark(_ c: Clip) -> Bool {
+        if let i = marked.firstIndex(of: c.id) { marked.remove(at: i); return true }
+        guard c.kind == .text, !c.secret else { return false }
+        marked.append(c.id); return true
+    }
+    func unmark() { marked = [] }
 
     func open() {
-        query = ""; limit = Self.page; previewing = false; reload()
+        query = ""; limit = Self.page; previewing = false; only = nil; marked = []; reload()
         // Start at the newest copy, or at the one used last.
         selected = history.options.newestFirst ? clips.firstIndex { !$0.pinned } ?? 0 : clips.firstIndex { $0.id == history.current?.id } ?? 0
     }
     /// Starts at one item, or at the top when it isn't near.
-    func open(at id: Int64?) {
+    func open(at id: Int64?, only: [Int64]? = nil) {
+        self.only = only
         query = ""; limit = Self.page; reload()
         selected = clips.firstIndex { $0.id == id } ?? 0
     }
@@ -36,7 +50,7 @@ final class BarModel: ObservableObject {
         if abs(n) == 1, history.options.wraps, !clips.indices.contains(to) { selected = to < 0 ? clips.count - 1 : 0 }
         else { selected = max(0, min(to, clips.count - 1)) }
     }
-    func delete(_ id: Int64) { history.delete(id); reload(); selected = max(0, min(selected, clips.count - 1)) }
+    func delete(_ id: Int64) { history.delete(id); marked.removeAll { $0 == id }; reload(); selected = max(0, min(selected, clips.count - 1)) }
     func pin(_ c: Clip) {
         history.pin(c.id, !c.pinned); reload()
         selected = clips.firstIndex { $0.id == c.id } ?? min(selected, max(0, clips.count - 1))
@@ -65,7 +79,14 @@ final class Bar: NSPanel {
     enum Use { case normal, plain, copy }
     let model: BarModel
     var choose: ((Int64, Use) -> Void)?
+    /// Several cards at once, as one block.
+    var chooseMany: (([Int64], Use) -> Void)?
+    /// Several cards to paste one after another.
+    var queue: (([Int64]) -> Void)?
     var settings: (() -> Void)?
+    var edit: ((Int64) -> Void)?
+    /// Opens the snippet window for one item, or for a new snippet when there is none.
+    var snippet: ((Int64?) -> Void)?
     private lazy var preview = Preview(model)
     private var shortcut: Shortcut?
     private var timer: Timer?
@@ -162,10 +183,24 @@ final class Bar: NSPanel {
         guard let c = model.clip else { NSSound.beep(); return }
         hide(); choose?(c.id, u)
     }
+    /// Return with cards marked: all of them as one block, or with ⌘ one paste at a time.
+    private func pickMarked(_ u: Use, inTurn: Bool) {
+        let ids = model.marked
+        hide()
+        if inTurn { queue?(ids) } else { chooseMany?(ids, u) }
+    }
+    private func mark(_ c: Clip) { if !model.mark(c) { NSSound.beep() }; changed() }
 
-    enum Action { case use(Use), pin, preview, delete, more }
+    /// Text can be changed before it is pasted. Pictures, files and passwords can't.
+    private func edit(_ c: Clip) {
+        guard c.editable else { NSSound.beep(); return }
+        hide(); edit?(c.id)
+    }
+
+    enum Action { case use(Use), pin, preview, delete, more, edit, mark, snippet, newSnippet }
     private func act(_ c: Clip, _ a: Action) {
         if case .more = a { model.more(); return }
+        if case .newSnippet = a { hide(); snippet?(nil); return }
         guard let i = model.clips.firstIndex(where: { $0.id == c.id }) else { return }
         model.selected = i
         switch a {
@@ -173,7 +208,10 @@ final class Bar: NSPanel {
         case .pin: model.pin(c); changed()
         case .preview: model.previewing = true; changed()
         case .delete: model.delete(c.id); changed()
-        case .more: break
+        case .edit: edit(c)
+        case .mark: mark(c)
+        case .snippet: hide(); snippet?(c.id)
+        case .more, .newSnippet: break
         }
     }
 
@@ -193,9 +231,11 @@ final class Bar: NSPanel {
         case kVK_PageUp: step(-5)
         case kVK_Home: step(-model.clips.count)
         case kVK_End: step(model.clips.count)
-        case kVK_Return, kVK_ANSI_KeypadEnter: pick(mods == .shift ? .plain : mods == .option ? .copy : .normal)
+        case kVK_Return, kVK_ANSI_KeypadEnter:
+            let u: Use = mods == .shift ? .plain : mods == .option ? .copy : .normal
+            if model.marked.isEmpty { pick(u) } else { pickMarked(u, inTurn: mods == .command) }
         case kVK_Escape:
-            if model.previewing { model.previewing = false; changed() } else if !model.query.isEmpty { model.query = "" } else { hide() }
+            if model.previewing { model.previewing = false; changed() } else if !model.marked.isEmpty { model.unmark() } else if !model.query.isEmpty { model.query = "" } else { hide() }
         case kVK_Space where mods.isEmpty && (model.query.isEmpty || model.previewing): model.previewing.toggle(); changed()
         case kVK_Delete, kVK_ForwardDelete:
             guard mods == .command || mods == .option, let c = model.clip else { return false }
@@ -206,8 +246,12 @@ final class Bar: NSPanel {
                 model.selected = n; pick(mods.contains(.shift) ? .plain : .normal); return true
             }
             if letter == "p", mods == .option || mods == .command, let c = model.clip { model.pin(c); changed(); return true }
+            if letter == "s", mods == .option, let c = model.clip { mark(c); return true }
             if letter == "c", mods == .command, (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0 { pick(.copy); return true }
+            if letter == "e", mods == .command, let c = model.clip { edit(c); return true }
             if letter == ",", mods == .command { hide(); settings?(); return true }
+            if letter == "s", mods == .command { if let c = model.clip, !c.secret { hide(); snippet?(c.id) } else { NSSound.beep() }; return true }
+            if letter == "n", mods == .command { hide(); snippet?(nil); return true }
             if mods == .command, editSearch(letter) { return true }
             return holding      // a letter with the shortcut held isn't typing
         }

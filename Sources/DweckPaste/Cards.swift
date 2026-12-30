@@ -62,6 +62,8 @@ extension Clip {
         case .text: return color != nil || link != nil ? "" : "\(length.formatted()) character\(length == 1 ? "" : "s")"
         }
     }
+    /// A picture whose text has been read.
+    var hasWords: Bool { kind == .image && words?.isEmpty == false }
     var ago: String {
         guard let date else { return "" }
         return -date.timeIntervalSinceNow < 60 ? "Just now" : date.formatted(.relative(presentation: .named, unitsStyle: .wide))
@@ -87,8 +89,15 @@ struct BarView: View {
                 }
                 .font(.system(size: 14)).padding(.horizontal, 12).frame(width: 300, height: 32)
                 .background(Capsule().fill(.primary.opacity(0.07)))
+                Button { act(Clip(text: ""), .newSnippet) } label: { Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32).background(Circle().fill(.primary.opacity(0.07))) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("New snippet (⌘N)").accessibilityLabel("New snippet")
                 Spacer()
-                HStack(spacing: 14) { hint("↩", Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin") }
+                let paste = Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"
+                if model.marked.isEmpty {
+                    HStack(spacing: 14) { hint("↩", paste); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘E", "Edit"); hint("⌘S", "Snippet"); hint("⌥S", "Select several") }
+                } else {
+                    HStack(spacing: 14) { hint("↩", "\(paste) \(model.marked.count) together"); hint("⌘↩", "Paste one at a time"); hint("⌥S", "Select"); hint("Esc", "Clear") }
+                }
             }
             .padding(.horizontal, 20)
             if model.clips.isEmpty {
@@ -116,16 +125,21 @@ struct BarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
                     ForEach(Array(model.clips.enumerated()), id: \.element.id) { i, c in
-                        CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history)
-                            .onTapGesture { act(c, .use(.normal)) }
+                        CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history, mark: model.marked.firstIndex(of: c.id).map { $0 + 1 })
+                            // Once cards are being picked, a click picks another instead of pasting.
+                            .onTapGesture { act(c, model.marked.isEmpty && !NSEvent.modifierFlags.contains(.command) ? .use(.normal) : .mark) }
                             .contextMenu {
                                 Button("Paste") { act(c, .use(.normal)) }
                                 if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
+                                else if c.hasWords { Button("Paste Its Text") { act(c, .use(.plain)) } }
                                 Button("Copy") { act(c, .use(.copy)) }
+                                if c.editable { Button("Edit…") { act(c, .edit) } }
+                                if c.kind == .text, !c.secret { Button(model.marked.contains(c.id) ? "Deselect" : "Select to Paste Together") { act(c, .mark) } }
                                 Divider()
                                 if !c.secret {
                                     Button("Preview") { act(c, .preview) }
                                     Button(c.pinned ? "Unpin" : "Pin") { act(c, .pin) }
+                                    Button(c.name == nil ? "Save as Snippet…" : "Edit Snippet…") { act(c, .snippet) }
                                 }
                                 Divider()
                                 Button("Delete") { act(c, .delete) }
@@ -151,15 +165,20 @@ struct BarView: View {
 
 struct CardView: View {
     let clip: Clip, number: Int?, selected: Bool, history: History
+    var mark: Int?      // its place among the cards picked to paste together
     private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
     var body: some View {
         let from = Source.of(clip.app)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if let mark {
+                    Text("\(mark)").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(from.tint)
+                        .frame(width: 24, height: 24).background(Circle().fill(.white)).accessibilityLabel("Selected, number \(mark)")
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text(clip.kindName).font(.system(size: 13, weight: .semibold))
+                        Text(clip.name ?? clip.kindName).font(.system(size: 13, weight: .semibold))
                         if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
                     }
                     if clip.date != nil { Text(clip.ago).font(.system(size: 11)).opacity(0.9) }
@@ -174,6 +193,7 @@ struct CardView: View {
             HStack {
                 Text(clip.detail).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
+                if clip.hasWords { Image(systemName: "text.viewfinder").help("Has text you can search for. ⇧Return pastes the text.").accessibilityLabel("Has text") }
                 if let number { Text("⌘\(number)").accessibilityHidden(true) }
             }
             .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).frame(height: 26)
@@ -181,7 +201,7 @@ struct CardView: View {
         .frame(width: 214, height: 212)
         .background(Color(nsColor: .textBackgroundColor))
         .clipShape(shape)
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 4 : 1))
+        .overlay(shape.strokeBorder(selected || mark != nil ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 4 : mark != nil ? 2 : 1))
         .contentShape(shape)
         .help(from.name.isEmpty ? "" : "Copied from \(from.name)")
     }
@@ -198,7 +218,7 @@ struct CardView: View {
         } else if clip.kind == .files {
             VStack(spacing: 8) {
                 if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 56, height: 56) }
-                Text(clip.title).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+                Text(clip.firstLine(40)).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 12)
         } else if let c = clip.color {
@@ -236,7 +256,7 @@ struct PreviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(clip.kindName).font(.headline)
+                Text(clip.name ?? clip.kindName).font(.headline).lineLimit(1)
                 Spacer()
                 Text([Source.of(clip.app).name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
             }
