@@ -116,7 +116,7 @@ if let a = attributed("Intro\n\n- a\n  - b\n    - c\n- d\n\n1. x\n2. y\n\nEnd {c
 } else { check("rtf parses", "nil", "ok") }
 
 // Clipboard session, on a private pasteboard
-let pb = NSPasteboard(name: .init("dweckpaste.check"))
+let pb = NSPasteboard.withUniqueName()
 func put(_ d: [NSPasteboard.PasteboardType: String]) { pb.clearContents(); for (k, v) in d { pb.setString(v, forType: k) } }
 let clip = ClipSession(pb)
 put([.string: "- **a**\n- b"])
@@ -755,7 +755,7 @@ do {
 }
 
 // Clean-ups on the clipboard
-let cpb = NSPasteboard(name: .init("dweckpaste.check.clean"))
+let cpb = NSPasteboard.withUniqueName()
 func cput(_ d: [NSPasteboard.PasteboardType: String]) { cpb.clearContents(); for (k, v) in d { cpb.setString(v, forType: k) } }
 func ctext() -> String { cpb.string(forType: .string) ?? "nil" }
 var tidyWith = Cleanups.standard
@@ -783,7 +783,6 @@ var pw = Clip(text: "pw\u{A0}3"); pw.secret = true; cw.place(pw); check("remembe
 kept.app = "com.apple.Passwords"; cw.place(kept); check("so is anything from a password app", ctext(), kept.text)
 let ch = History(file: nil); cw.activated("chat"); cput([.string: dirty]); cw.noticeCopy(); ch.record(cpb); cw.activated("terminal")
 yes("history keeps what was copied, and skips the tidied version", ctext() != dirty && !ch.record(cpb) && ch.clips.map(\.text) == [dirty])
-cpb.releaseGlobally()
 
 // Editing an item
 ch.add(Clip(text: "- a\n- b", html: Data("<ul><li>a</li><li>b</li></ul>".utf8), rtf: Data("{\\rtf1}".utf8))); let edited = ch.latest!
