@@ -464,7 +464,12 @@ enum SelfTest {
             key(kVK_Return, "\r"); check("return pastes the whole stack", !b.isVisible && pb.pasteboardItems?.compactMap { $0.data(forType: .png) } == trio)
             hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.id == pile }!; check("reopening starts at the first photo", showing() == 0)
             let split = m.separate(m.clip!); app.bar.separated?(); wait(0.2); shot(face(b), "photo-stack-expanded")
-            check("expanding shows a card for each, the first selected", split && h.count == beforePile + 2 && m.clips[m.selected...].prefix(3).allSatisfy { $0.pictures == 1 && $0.kind == .image } && h.clip(id: m.clip!.id)?.image == trio[0])
+            let nextThree: [Clip] = Array(m.clips.dropFirst(m.selected).prefix(3))
+            var singles = 0
+            for c in nextThree where c.kind == .image && c.pictures == 1 { singles += 1 }
+            let grown: Bool = h.count == beforePile + 2
+            check("expanding shows a card for each", split && grown && singles == 3)
+            check("and selects the first", h.picture(m.clip!.id) == trio[0])
             check("each new card is read", read(m.clips[m.selected + 2].id) == "Third pear"); b.hide()
             for p in trio { if let c = h.search("", limit: 99, pinsFirst: false).first(where: { h.picture($0.id) == p }) { h.delete(c.id) } }
 
