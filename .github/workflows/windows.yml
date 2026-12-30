@@ -38,3 +38,49 @@ jobs:
         run: dotnet build DweckPaste.slnx -c Release --no-restore
       - name: Test
         run: dotnet test --solution DweckPaste.slnx -c Release --no-build
+      - name: Publish
+        run: dotnet publish src/DweckPaste.App/DweckPaste.App.csproj -c Release -r win-x64 --self-contained true -o publish
+      # Every window, drawn with a made-up history and saved as a picture, since nobody is watching this machine.
+      - name: Draw every window
+        shell: pwsh
+        run: |
+          $shots = Join-Path $env:RUNNER_TEMP 'screenshots'
+          $run = Start-Process -FilePath publish\DweckPaste.exe -ArgumentList '--showcase', $shots -Wait -PassThru
+          Get-Content (Join-Path $shots 'report.txt')
+          if ($run.ExitCode -ne 0) { throw "Drawing the windows failed with exit code $($run.ExitCode)" }
+      # The published app itself: it has to start, stay up, notice a copy, and keep it where no other program can read it.
+      - name: Run the published app
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath publish\DweckPaste.exe -ArgumentList '--signed-in' -PassThru
+          Start-Sleep -Seconds 6
+          if ($app.HasExited) { throw "DweckPaste stopped by itself with exit code $($app.ExitCode)" }
+          Set-Clipboard -Value 'A sentence only this check would copy.'
+          Start-Sleep -Seconds 4
+          if ($app.HasExited) { throw "DweckPaste stopped after a copy with exit code $($app.ExitCode)" }
+          $history = Join-Path $env:LOCALAPPDATA 'DweckPaste\history.encrypted'
+          if (-not (Test-Path $history)) { throw 'No history file was written' }
+          Stop-Process -Id $app.Id
+          $app.WaitForExit()
+          # Everything the app keeps, including what SQLite sets aside while it writes.
+          $kept = Get-ChildItem (Split-Path $history)
+          foreach ($file in $kept) {
+            $bytes = [IO.File]::ReadAllBytes($file.FullName)
+            $text = [Text.Encoding]::UTF8.GetString($bytes) + [Text.Encoding]::Unicode.GetString($bytes)
+            if ($text.Contains('only this check')) { throw "The copy can be read in $($file.Name)" }
+            "$($file.Name): $($bytes.Length) bytes, and the copy can't be read in it."
+          }
+          if ((Get-Item $history).Length -lt 4096) { throw 'The history file is empty' }
+      - name: Upload the app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DweckPaste-windows-x64
+          path: windows/publish
+          if-no-files-found: error
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: warn

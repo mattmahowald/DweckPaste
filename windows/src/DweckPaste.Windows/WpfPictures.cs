@@ -57,6 +57,13 @@ public sealed class WpfPictures : IPictures
         uint palette = used != 0 ? used : bits <= 8 ? 1u << bits : 0;
         // The oldest header keeps its colour masks after it; the newer ones have them inside.
         uint masks = header == InfoHeader ? compression == 3 ? 12u : compression == 6 ? 16u : 0 : 0;
+        // When Windows itself makes the newer form from a plain bitmap, it repeats the three masks after the header as well.
+        if (header > InfoHeader && compression == 3)
+        {
+            long width = BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(4)), height = Math.Abs((long)BinaryPrimitives.ReadInt32LittleEndian(dib.AsSpan(8)));
+            long pixels = (width * bits + 31) / 32 * 4 * height;
+            if (header + palette * 4 + 12 + pixels <= dib.Length) masks = 12;
+        }
         var file = new byte[FileHeader + dib.Length];
         file[0] = (byte)'B'; file[1] = (byte)'M';
         BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(2), (uint)file.Length);

@@ -114,21 +114,28 @@ public class ClipboardTests
         t.Yes("converted for Word", session.Apply(Format.Word, Cleanups.Standard));
         t.Yes("still this app's own version", session.IsOurs);
         var formats = cb.Formats;
-        foreach (var f in new[] { Flavors.Rtf, Flavors.Html, Flavors.Text, Flavors.Marker, Flavors.ExcludeFromMonitors, Flavors.CanIncludeInHistory, Flavors.CanUploadToCloud })
+        foreach (var f in new[] { Flavors.Rtf, Flavors.Text, Flavors.Marker, Flavors.ExcludeFromMonitors, Flavors.CanIncludeInHistory, Flavors.CanUploadToCloud })
             t.Yes($"the converted copy carries {f}", formats.Contains(f));
+        t.Yes("Word is given rich text only, so it can't choose the web page instead", !formats.Contains(Flavors.Html));
         t.Yes("which Windows' own history is told to leave alone", cb.Data(Flavors.CanIncludeInHistory) is { Length: >= 4 } d && BitConverter.ToUInt32(d) == 0);
 
         // The rich edit control is what WordPad was built on, and the nearest thing to Word on a machine without Office.
         using var box = new System.Windows.Forms.RichTextBox();
         box.CreateControl();
-        box.Paste(System.Windows.Forms.DataFormats.GetFormat(System.Windows.Forms.DataFormats.Rtf));
-        var text = box.Text;
-        t.Yes("rich edit shows every part", new[] { "Title", "Some bold words", "one", "two" }.All(text.Contains));
-        bool Bold(string word) { box.Select(box.Text.IndexOf(word, StringComparison.Ordinal), word.Length); return box.SelectionFont?.Bold == true; }
-        t.Yes("with the bold word bold", Bold("bold"));
-        t.Yes("and the words beside it not", !Bold("Some") && !Bold("words"));
-        t.Yes("the heading is larger than the text", Size("Title") > Size("Some"));
-        float Size(string word) { box.Select(box.Text.IndexOf(word, StringComparison.Ordinal), word.Length); return box.SelectionFont?.Size ?? 0; }
+        var richText = System.Windows.Forms.DataFormats.GetFormat(System.Windows.Forms.DataFormats.Rtf);
+        System.Drawing.Font? Font(string word) { box.Select(box.Text.IndexOf(word, StringComparison.Ordinal), word.Length); return box.SelectionFont; }
+        box.Paste(richText);
+        t.Yes("rich edit shows every part", new[] { "Title", "Some bold words", "one", "two" }.All(box.Text.Contains));
+        t.Yes("with the bold word bold", Font("bold")?.Bold == true);
+        t.Yes("and the words beside it not", Font("Some")?.Bold == false && Font("words")?.Bold == false);
+
+        // Other apps don't have Word's heading styles, so for them a heading is written out as larger, bold text.
+        t.Yes("converted for other apps", session.Apply(Format.Rich, Cleanups.Standard));
+        t.Yes("which get the web page form as well", cb.Formats.Contains(Flavors.Html) && cb.Formats.Contains(Flavors.Rtf) && (cb.Html() ?? "").Contains("<h1>Title</h1>"));
+        box.Clear();
+        box.Paste(richText);
+        t.Yes("rich edit shows every part again", new[] { "Title", "Some bold words", "one", "two" }.All(box.Text.Contains));
+        t.Yes("the heading is larger than the text, and bold", Font("Title")?.Size > Font("Some")?.Size && Font("Title")?.Bold == true);
 
         // WPF reads rich text with a parser of its own.
         var document = new System.Windows.Documents.FlowDocument();

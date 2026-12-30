@@ -287,7 +287,8 @@ public sealed class History : IDisposable
     {
         if (formats.Contains(Flavors.Png) && cb.Data(Flavors.Png) is { } png) return Png.Trimmed(png);
         if (pictures == null) return null;
-        foreach (var f in new[] { Flavors.DibV5, Flavors.Dib })
+        // The older form first: Windows always offers it, and what it makes of the newer one is laid out less dependably.
+        foreach (var f in new[] { Flavors.Dib, Flavors.DibV5 })
             if (formats.Contains(f) && cb.Data(f) is { } dib && pictures.PngFromDib(dib) is { } made) return made;
         return null;
     }

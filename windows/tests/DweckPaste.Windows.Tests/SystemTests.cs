@@ -108,6 +108,7 @@ public class SystemTests
         var own = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "").ToLowerInvariant();
         t.Check("a window's program", Apps.IdOf(form.Handle) ?? "(none)", own);
         t.Yes("and it is among those with windows open", Apps.Running().ContainsKey(own));
+        t.Yes("which pasting can reach", !Apps.IsOutOfReach(form.Handle) && !Apps.IsOutOfReach(IntPtr.Zero));
     });
 
     [Fact]

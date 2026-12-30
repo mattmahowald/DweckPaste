@@ -42,7 +42,6 @@ public sealed class Settings
     public bool Wraps { get; set; }
     public bool NewestFirst { get; set; } = true;
 
-    public string Icon { get; set; } = "clipboard";
     public int Display { get; set; } = 10;          // copies shown in the icon's menu
     public bool MenuPastes { get; set; } = true;
     public TrayClicks Clicks { get; set; } = TrayClicks.RightOptionsShiftSwaps;
@@ -65,6 +64,9 @@ public sealed class Settings
     public Cleanups Usual { get; set; } = Cleanups.Standard;
     /// Programs with clean-ups of their own. They are listed in `Rules` too.
     public Dictionary<string, Cleanups> Own { get; set; } = [];
+
+    /// Where each program seen so far lives, so its name and icon can be shown later. By the same short name as the rules.
+    public Dictionary<string, string> Programs { get; set; } = [];
 
     /// Programs without a rule keep the copy's own format.
     public Format RuleFor(string? app) => app != null && Rules.TryGetValue(app, out var f) ? f : Format.Original;
@@ -93,7 +95,7 @@ public sealed class Settings
     /// Back to how the app starts. The formatting rules, and what was paused, are kept.
     public Settings Reset() => new()
     {
-        Welcomed = Welcomed, ConvertingPaused = ConvertingPaused, HistoryPaused = HistoryPaused, Pane = Pane, Rules = Rules, Usual = Usual, Own = Own,
+        Welcomed = Welcomed, ConvertingPaused = ConvertingPaused, HistoryPaused = HistoryPaused, Pane = Pane, Rules = Rules, Usual = Usual, Own = Own, Programs = Programs,
     };
 }
 

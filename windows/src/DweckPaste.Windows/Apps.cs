@@ -43,6 +43,34 @@ public static class Apps
         finally { Native.CloseHandle(handle); }
     }
 
+    /// Windows doesn't pass key presses from an ordinary program to one running as administrator.
+    /// True when this window is one that pasting can't reach, as far as can be told.
+    public static bool IsOutOfReach(IntPtr window)
+    {
+        if (window == IntPtr.Zero || Environment.IsPrivilegedProcess) return false;
+        Native.GetWindowThreadProcessId(window, out uint process);
+        var handle = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, process);
+        if (handle == IntPtr.Zero) return true;
+        try
+        {
+            if (!Native.OpenProcessToken(handle, Native.TOKEN_QUERY, out var token)) return true;
+            try { return Native.GetTokenInformation(token, Native.TokenElevation, out uint elevated, sizeof(uint), out _) && elevated != 0; }
+            finally { Native.CloseHandle(token); }
+        }
+        finally { Native.CloseHandle(handle); }
+    }
+
+    /// Puts another program's window back in front, as it was before one of this app's windows took the keyboard.
+    public static bool BringToFront(IntPtr window) => window != IntPtr.Zero && Native.IsWindow(window) && Native.SetForegroundWindow(window);
+
+    /// Keeps one of this app's windows off the taskbar and out of Alt+Tab, and says whether showing or clicking it takes the keyboard.
+    public static void MakePanel(IntPtr window, bool takesKeyboard)
+    {
+        long style = Native.GetWindowLongPtr(window, Native.GWL_EXSTYLE).ToInt64() | Native.WS_EX_TOOLWINDOW;
+        style = takesKeyboard ? style & ~Native.WS_EX_NOACTIVATE : style | Native.WS_EX_NOACTIVATE;
+        Native.SetWindowLongPtr(window, Native.GWL_EXSTYLE, new IntPtr(style));
+    }
+
     /// What the program calls itself, for showing to people: "Microsoft Word" for winword.exe.
     public static string NameOfPath(string path)
     {

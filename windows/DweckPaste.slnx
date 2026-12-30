@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/DweckPaste.Core/DweckPaste.Core.csproj" />
+    <Project Path="src/DweckPaste.App/DweckPaste.App.csproj" />
     <Project Path="src/DweckPaste.Windows/DweckPaste.Windows.csproj" />
   </Folder>
   <Folder Name="/tests/">
