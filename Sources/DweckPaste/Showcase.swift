@@ -38,15 +38,85 @@ enum Showcase {
         defer { Prefs.d.set(pastes, forKey: Key.panelPastes) }
         for dark in [false, true] {
             let end = dark ? "-dark" : ""
-            save(frame(BarView(model: bar) { _, _ in }, cards, 24), dir, "cards" + end, dark)
-            save(frame(BarView(model: several) { _, _ in }, cards, 24), dir, "several" + end, dark)
+            save(frame(BarView(model: bar) { _, _ in }, cards, Theme.Radius.panel), dir, "cards" + end, dark)
+            save(frame(BarView(model: several) { _, _ in }, cards, Theme.Radius.panel), dir, "several" + end, dark)
             save(HStack(spacing: 0) {
-                frame(SimpleView(model: list) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), 16)
-                frame(SimpleView(model: find) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), 16)
+                frame(SimpleView(model: list) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), Theme.Radius.list)
+                frame(SimpleView(model: find) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), Theme.Radius.list)
             }, dir, "list" + end, dark)
             save(compare(notes), dir, "word" + end, dark)
         }
         print("finished"); exit(0)
+    }
+
+    /// Every surface the design system covers, light and dark, drawn off screen from made-up content.
+    /// The pictures on the design system's reference page come from here.
+    static func gallery(_ dir: String) {
+        let h = sample()
+        let bar = BarModel(h); bar.open(); bar.selected = 2
+        let picked = BarModel(h); picked.open(); picked.selected = 2
+        for c in picked.clips where c.kind == .text && !c.secret && c.color == nil && c.link == nil { _ = picked.mark(c) }
+        let none = BarModel(h); none.open(); none.query = "zebra"
+        let blank = BarModel(History(file: nil)); blank.open()
+        let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 1
+        let find = BarModel(h, pinsFirst: false); find.open(at: nil); find.searching = true; find.query = "the"
+        let cards = NSSize(width: 1190, height: Bar.height), rows = NSSize(width: 420, height: SimpleView.row * 8 + 16)
+        let text = h.search("Launch").first!, draft = SnippetDraft(text); draft.name = "Kickoff"
+        for dark in [false, true] {
+            let end = dark ? "-dark" : ""
+            save(frame(BarView(model: bar) { _, _ in }, cards, Theme.Radius.panel), dir, "cards" + end, dark)
+            save(frame(BarView(model: picked) { _, _ in }, cards, Theme.Radius.panel), dir, "cards-picked" + end, dark)
+            save(frame(BarView(model: none) { _, _ in }, cards, Theme.Radius.panel), dir, "cards-no-match" + end, dark)
+            save(frame(BarView(model: blank) { _, _ in }, cards, Theme.Radius.panel), dir, "cards-empty" + end, dark)
+            save(frame(SimpleView(model: list) { _ in }, rows, Theme.Radius.list), dir, "list" + end, dark)
+            save(frame(SimpleView(model: find) { _ in }, rows, Theme.Radius.list), dir, "list-search" + end, dark)
+            save(frame(PreviewView(clip: text, image: nil), NSSize(width: 560, height: 300), Theme.Radius.preview), dir, "preview" + end, dark)
+            save(frame(WelcomeView {}, NSSize(width: 500, height: 600), Theme.Radius.control), dir, "welcome" + end, dark)
+            save(frame(SnippetView(draft: draft, save: {}, cancel: {}), NSSize(width: 480, height: 340), Theme.Radius.control), dir, "snippet" + end, dark)
+            save(HStack(spacing: Theme.Space.lg) { KeyHint("↩", "Paste"); KeyHint("⇧↩", "Plain text"); KeyHint("Space", "Preview"); WellButton(symbol: "plus", title: "New snippet", tip: "") {} }
+                .padding(Theme.Space.xl).background(Color(nsColor: .windowBackgroundColor)), dir, "controls" + end, dark)
+        }
+        print("finished"); exit(0)
+    }
+
+    /// Puts the two panels on screen over a made-up backdrop for a few seconds, and photographs them, because
+    /// off-screen drawing can't show their glass. Only this app's own windows are in the picture.
+    static func glass(_ dir: String, dark: Bool) {
+        let h = sample(), screen = NSScreen.main ?? NSScreen.screens[0], area = screen.visibleFrame.insetBy(dx: 12, dy: 12)
+        let look = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let back = NSRect(x: area.minX, y: area.minY, width: area.width, height: Bar.height + 340)
+        let wall = NSWindow(contentRect: back, styleMask: [.borderless], backing: .buffered, defer: false)
+        wall.isReleasedWhenClosed = false; wall.level = .floating
+        wall.contentView = NSImageView(image: NSImage(data: art(dark ? [.systemIndigo, .black, .systemTeal] : [.systemOrange, .systemPink, .systemTeal, .white], back.size))!)
+        (wall.contentView as! NSImageView).imageScaling = .scaleAxesIndependently
+        wall.orderFront(nil)
+        func panel(_ r: NSRect, _ radius: CGFloat, _ v: some View) -> NSPanel {
+            let p = NSPanel(contentRect: r, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isReleasedWhenClosed = false; p.level = .popUpMenu; p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = true; p.appearance = look
+            p.contentView = Glass.panel(radius: radius); Glass.fill(p.contentView!, with: NSHostingView(rootView: v)); p.orderFront(nil)
+            return p
+        }
+        let bar = BarModel(h); bar.open(); bar.selected = 2
+        let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 1
+        let rows = SimpleView.row * 8 + 16
+        let shown = [panel(NSRect(x: back.minX + 20, y: back.minY + 20, width: back.width - 40, height: Bar.height), Theme.Radius.panel, BarView(model: bar) { _, _ in }),
+                     panel(NSRect(x: back.midX - 210, y: back.minY + Bar.height + 44, width: 420, height: rows), Theme.Radius.list, SimpleView(model: list) { _ in })]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            try? photograph(wall, above: true)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/glass\(dark ? "-dark" : "").png"))
+            _ = shown; print("finished"); exit(0)
+        }
+    }
+
+    /// A photograph of one of this app's windows as it is on screen, or with `above`, of it and everything in front of it.
+    /// Glass can't be drawn off screen, so this is the one way to see a panel as it really looks. It never asks for
+    /// the whole screen, so other apps' windows stay out of the picture. Swift hides the call, so it is looked up by name.
+    static func photograph(_ w: NSWindow, above: Bool = false, margin: CGFloat = 0) -> NSBitmapImageRep? {
+        typealias Shot = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        let r = w.frame.insetBy(dx: -margin, dy: -margin), including: UInt32 = 1 << 3, inFront: UInt32 = 1 << 1
+        let top = CGRect(x: r.minX, y: NSScreen.screens[0].frame.maxY - r.maxY, width: r.width, height: r.height)
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+              let i = unsafeBitCast(f, to: Shot.self)(top, above ? including | inFront : including, UInt32(w.windowNumber), 0)?.takeRetainedValue() else { return nil }
+        return NSBitmapImageRep(cgImage: i)
     }
 
     /// Every settings pane, light and dark, drawn off screen. Returns each pane's name and the size its window took.
@@ -103,8 +173,8 @@ enum Showcase {
     }
 
     private static func frame<V: View>(_ v: V, _ s: NSSize, _ r: CGFloat) -> some View {
-        v.frame(width: s.width, height: s.height).background(Color(nsColor: .windowBackgroundColor)).clipShape(RoundedRectangle(cornerRadius: r))
-            .overlay(RoundedRectangle(cornerRadius: r).strokeBorder(.primary.opacity(0.12))).padding(20)
+        v.frame(width: s.width, height: s.height).background(Color(nsColor: .windowBackgroundColor)).clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(Theme.Colors.hairline)).padding(Theme.Space.xl)
     }
 
     /// The copied text beside what the converter really makes of it for Word.
@@ -114,15 +184,15 @@ enum Showcase {
         made.addAttribute(.foregroundColor, value: NSColor.textColor, range: NSRange(location: 0, length: made.length))
         return HStack(spacing: 0) {
             frame(VStack(alignment: .leading, spacing: 12) {
-                Text("What you copied").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
-                Text(text).font(.system(size: 14, design: .monospaced)).lineSpacing(3)
+                Text("What you copied").font(Theme.Fonts.headline).foregroundStyle(.secondary)
+                Text(text).font(Theme.Fonts.mono).lineSpacing(3)
                 Spacer(minLength: 0)
-            }.padding(20).frame(maxWidth: .infinity, alignment: .leading), NSSize(width: 420, height: 300), 16)
+            }.padding(Theme.Space.xl).frame(maxWidth: .infinity, alignment: .leading), NSSize(width: 420, height: 300), Theme.Radius.list)
             frame(VStack(alignment: .leading, spacing: 12) {
-                Text("What you paste").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                Text("What you paste").font(Theme.Fonts.headline).foregroundStyle(.secondary)
                 RichText(text: made)
                 Spacer(minLength: 0)
-            }.padding(20).frame(maxWidth: .infinity, alignment: .leading), NSSize(width: 420, height: 300), 16)
+            }.padding(Theme.Space.xl).frame(maxWidth: .infinity, alignment: .leading), NSSize(width: 420, height: 300), Theme.Radius.list)
         }
     }
     private struct RichText: NSViewRepresentable {

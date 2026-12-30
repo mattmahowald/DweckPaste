@@ -14,6 +14,17 @@
 
 `Sources/PasteCore` reads and writes formats, keeps the history and decides what goes on the clipboard. `Sources/DweckPaste` is the menu bar app.
 
+## Design system
+
+The look is called Native teal: stock macOS, with the logo's teal where the system would use blue. There is a browsable reference with every token, component and screen at <https://claude.ai/artifact/KK6BcdPAG9fNUJgYqR8dP9> (private to its owner until shared).
+
+- `Sources/DweckPaste/Theme.swift` holds every color, font, gap, corner and motion, and the shared pieces (`Keycap`, `KeyHint`, `SearchWell`, `WellButton`, `PickBadge`, `Glass`, `.cardChrome`, `.textWell`). A view that needs a color, font, gap or corner the theme doesn't have gets a new token there. Sizes that belong to one layout stay in that view.
+- The teal is the app's accent color, in `Assets.xcassets/AccentColor.colorset`, so macOS paints switches, focus rings and default buttons with it, and a person's own accent color in System Settings still wins. `Theme.Colors.brand` is the teal that never changes. `icon.swift` uses the same teal; change them together.
+- `build.sh` compiles the asset catalog into `Assets.car` when it is missing or the colors have changed since (it keeps their checksum in `Assets.car.sha256`). That step needs Xcode, so `Assets.car` is kept in the repository for Macs with only the Command Line Tools.
+- Floating panels sit on glass (`Glass.panel`): Liquid Glass on macOS 26 and later, the popover material before that.
+- See every surface, light and dark, without putting it on screen: `./build.sh test`, then `open -g --env DWECK_GALLERY=<folder> DweckPasteTest.app`. Glass can't be drawn off screen, so `open --env DWECK_GLASS=<folder> DweckPasteTest.app` shows the panels over a made-up backdrop and photographs them (add `--env DWECK_DARK=1` for dark).
+- The README's pictures keep their names when redrawn, so a pull request shows each one before and after.
+
 ## Releasing
 
 Push a tag from `main`, such as `git tag v0.2.0 && git push origin v0.2.0`. `.github/workflows/release.yml` then runs the checks, makes the signed and notarized DMG, and publishes it as the latest release, with notes GitHub writes from the merged pull requests. If a run fails before publishing, fix the cause and re-run it from the Actions tab. Never move a tag that has been published.
