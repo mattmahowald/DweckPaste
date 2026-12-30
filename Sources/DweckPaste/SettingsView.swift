@@ -69,6 +69,7 @@ struct GeneralPane: View {
     @AppStorage(Key.icon) private var icon = "list.bullet.clipboard"
     @AppStorage(Key.hideIcon) private var hideIcon = false
     @AppStorage(Key.display) private var display = 10
+    @AppStorage(Key.autoUpdate) private var autoUpdate = true
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var allowed = Keyboard.canPaste
     @State private var asking = false
@@ -94,6 +95,10 @@ struct GeneralPane: View {
                     do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() } catch { problem = error.localizedDescription }
                     login = SMAppService.mainApp.status == .enabled
                 }))
+                Toggle(isOn: $autoUpdate) {
+                    Text("Check for updates automatically")
+                    Text("Asks GitHub once a day whether there is a newer version. Updating is always your choice, from the menu.")
+                }
             }
             Section {
                 Picker("Icon", selection: $icon) {
