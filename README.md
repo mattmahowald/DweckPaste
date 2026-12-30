@@ -30,9 +30,9 @@ Text copied from an AI chat or a web page often lands in a document as stray das
 
 - **In Word**, you get real Word lists and headings that use your document's own styles.
 - **In Outlook, Mail, PowerPoint, Teams, Slack, Notes, Pages and TextEdit**, you get rich text.
-- **In every other app**, your copy is left alone until you add a rule. Choose rich text, Markdown or clean plain text for each app.
+- **In every other app**, your copy keeps its original format unless you add a rule. Text clean-ups still apply.
 
-Nested lists, numbering, tables, links, quotes and code come across too. Copies from Office apps, files and pictures are never changed.
+Nested lists, numbering, tables, links, quotes and code come across too. DweckPaste skips files, pictures and copies from Word, Excel, PowerPoint, Outlook and OneNote.
 
 ## Cleaner text, too
 
@@ -41,9 +41,9 @@ DweckPaste also tidies text on its way into another app. Two clean-ups are on fr
 - **Tracking comes out of links.** `utm_source`, `fbclid`, `gclid` and the like go. The rest of the link stays exactly as it was.
 - **Invisible characters go.** These are the zero-width characters and non-breaking spaces that AI chats and web pages leave behind.
 
-Two more are there if you want them: trimming blank space from the ends and from piles of blank lines, and making quotes all straight or all curly. Choose them in **Settings > App Rules**, for every app or differently for one.
+In **Settings > Formatting**, you can also trim excess blank space or choose straight or curly quotes. Use the same settings everywhere or set them per app.
 
-Your history keeps what you copied, so nothing is lost. Code is never tidied, and neither are passwords, files, pictures or copies from Office apps. A copy pasted straight back into the app it came from is left exactly as it was, and so is anything you paste as plain text.
+**Keep original format** lets DweckPaste tidy plain text, HTML and URLs. RTF and web archives stay intact, so an app that reads those versions may still show the original text. Code blocks and recognized passwords skip clean-ups. Pasting back into the source app or choosing plain paste also skips them. Your history keeps the original copy.
 
 ## Your history, still under ⌘V
 
@@ -79,7 +79,7 @@ Press **⇧⌘V** to see your history as cards: text, links with their title and
 | **⌘N** | New snippet |
 | **⌘Delete** | Remove |
 
-**⌘E** opens a text item in a small editor. Save it to change the item in your history, or press **⌘Return** to save and paste it straight away. Text that was copied with formatting is edited as its words, and Markdown still becomes lists and bold when pasted. Pictures, files and passwords can't be edited.
+**⌘E** opens a text item in a small editor. Save it to change the item in your history, or press **⌘Return** to save and paste it straight away. Text that was copied with formatting is edited as its words, and Markdown still becomes lists and bold when pasted. Pictures, files and one-paste passwords can’t be edited.
 
 Your history has no size limit unless you set one, and you can change both shortcuts.
 
@@ -95,11 +95,11 @@ Your history has no size limit unless you set one, and you can change both short
 | **⌘Return** | Paste them one at a time instead |
 | **Esc** | Clear the picks |
 
-**One at a time.** Click the menu bar icon and choose **Paste Copies in Order**. Copy as many things as you need, then press ⌘V once for each: the first ⌘V pastes the first thing you copied, the next ⌘V the second, and so on. After the last one, ⌘V pastes normally again.
+**One at a time.** Set a simple list shortcut in **Settings > Shortcuts** and allow pasting when prompted. The default shortcut is ⌘V. Click the menu bar icon and choose **Paste Copies in Order**. Copy as many things as you need, then press ⌘V once for each: the first ⌘V pastes the first thing you copied, the next ⌘V the second, and so on. After the last one, ⌘V pastes normally again.
 
 While copies are waiting, the menu bar icon becomes a stack with the number left. Hold ⌘ after V to see them. To stop early, hold ⌘ and press **Esc**, or choose Paste Copies in Order again.
 
-Either way, lists and headings are fixed for the app you paste into, as with any other copy. Only text can be joined into a block. A password is never joined, and when it is pasted in turn it still disappears after that one paste.
+Either way, lists and headings are fixed for the app you paste into, as with any other copy. Only text can be joined into a block. A one-paste password can wait its turn in a queue and is excluded from combined copies.
 
 ## Snippets for what you paste again and again
 
@@ -112,14 +112,18 @@ Give a copy a name and it becomes a snippet: an email sign-off, your address, th
 
 ## Careful with passwords
 
-A password copied from a password manager shows only as "Password". It is never saved to disk, and it disappears after one paste, or after 5 minutes if you don't use it.
+By default, a recognized password appears as **Password**. DweckPaste holds it in memory until it sends a paste or five minutes pass. Deleting the card also clears that password from the clipboard if it’s still there.
 
-DweckPaste can only recognize passwords that come from a password app or are marked as passwords. One copied from a note or a web page looks like any other text, so it is kept. To leave something out, Option-Shift-click the menu bar icon first and your next copy is skipped.
+DweckPaste can only count pastes it sends. Using another app’s Paste menu, or pressing ⌘V when DweckPaste doesn’t handle that shortcut, can leave the password available until it expires. The receiving app gets a moment to read the clipboard after a paste.
+
+In **Settings > Privacy > Keep passwords**, choose **Never** to leave recognized passwords out of history. **Like other copies** makes them visible in history and saves them to disk when history saving is on. They have no automatic five-minute expiry in that mode.
+
+DweckPaste recognizes password markers and copies from Apple Passwords, Keychain Access and 1Password. An unmarked password copied from a note or web page looks like ordinary text. Option-Shift-click the menu bar icon before copying to skip it.
 
 ## Private by design
 
 - There is no account, no tracking and no cloud. Your history stays on your Mac.
-- Link previews are the only thing that uses the internet. Showing a link's card visits that site once. Links that look private are skipped, and you can turn previews off.
+- Link previews are the only thing that uses the internet. Showing a link’s card may fetch a page and its preview image. DweckPaste skips shortened card text and checks the page, redirects and image addresses for signs of private links. Turn previews off in **Settings > Privacy** to prevent these requests.
 - The words in your pictures are read on your Mac, by macOS itself. Nothing is sent anywhere, and you can turn this off.
 - You can ignore any app, or pause the history by Option-clicking the menu bar icon.
 - The history file isn't encrypted. Other accounts on your Mac can't open it, but apps running under yours could.

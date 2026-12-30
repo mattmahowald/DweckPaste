@@ -43,6 +43,78 @@ enum SelfTest {
                 wait(0.05)
             }
             func copy(_ s: String) { pb.clearContents(); pb.setString(s, forType: .string); app.watcher.noticeCopy() }
+            func finish() -> Never {
+                Prefs.d.removePersistentDomain(forName: Prefs.testSuite)
+                print("\(checks - failures) passed, \(failures) failed"); fflush(stdout)
+                pb.releaseGlobally()
+                exit(failures == 0 ? 0 : 1)
+            }
+            let l = app.simple
+            func clip() -> String? { pb.string(forType: .string) }
+            func press() { hot(Key.simple); l.finish() }
+
+            // These checks run before opening a panel, including in the release workflow.
+            let mine = Shortcut.saved(Key.simple)
+            Keyboard.trusted = { false }
+            Shortcut.save(.paste, Key.simple); app.retryShortcuts()
+            check("⌘V left alone without permission", app.hotKeys[Key.simple] == nil && app.hotKeys[Key.shortcut] != nil)
+            Keyboard.trusted = { true }
+            Shortcut.save(mine, Key.simple); app.retryShortcuts(); check("other shortcut back", app.hotKeys.count == 2)
+            let cards = Shortcut.saved(Key.shortcut); Shortcut.save(cards, Key.simple); check("one set of keys, one job", Shortcut.saved(Key.shortcut) == nil)
+            Shortcut.save(mine, Key.simple); Shortcut.save(cards, Key.shortcut); app.retryShortcuts(); check("both back again", app.hotKeys.count == 2)
+
+            Shortcut.save(nil, Key.simple); app.retryShortcuts(); app.toggleStack()
+            check("no queue without a simple shortcut", !app.stack.active)
+            HotKey.refuse = mine
+            Shortcut.save(mine, Key.simple); app.retryShortcuts()
+            check("failed registration is visible", app.hotKeys[Key.simple] == nil && HotKey.unavailable.contains(Key.simple))
+            HotKey.refuse = nil
+            app.retryShortcuts()
+            check("registration recovers", app.hotKeys[Key.simple] != nil && HotKey.unavailable.isEmpty)
+
+            do {
+                var observed: [String] = []
+                Keyboard.press = { _ in observed.append(clip() ?? ""); return true }
+                var presses: Int { observed.count }
+                var pending: (() -> Void)?
+                let schedule = Keyboard.schedule
+                Keyboard.schedule = { _, f in pending = f }
+                copy("pending"); let pendingID = h.latest!
+                app.toggleStack(); copy("queued")
+                let queuedID = h.latest!
+                d.set(true, forKey: Key.panelPastes)
+                b.choose?(queuedID, .normal)
+                pb.clearContents(); pb.setString("replacement", forType: .string)
+                pending?()
+                check("a new copy cancels a delayed paste without dropping the queue", presses == 0 && app.stack.ids == [queuedID] && clip() == "replacement")
+                b.choose?(queuedID, .normal)
+                Keyboard.destination = { 99 }
+                pending?()
+                check("a focus change cancels a paste", presses == 0 && app.stack.ids.first == queuedID)
+                Keyboard.destination = { 42 }
+                b.choose?(queuedID, .normal)
+                pending?()
+                check("a dispatched paste advances the queue", presses == 1 && !app.stack.ids.contains(queuedID))
+                app.stopStack(); observed = []; Keyboard.schedule = schedule
+                d.set(false, forKey: Key.panelPastes)
+                h.delete(pendingID); h.delete(queuedID)
+                if let c = h.search("replacement").first { h.delete(c.id) }
+                app.toggleStack(); copy("first"); copy("second")
+                press(); press()
+                check("back-to-back presses paste distinct items", observed == ["first", "second"] && !app.stack.active)
+                observed = []
+                pb.clearContents(); pb.setString("transient", forType: .string)
+                pb.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+                app.watcher.noticeCopy()
+                let id = app.watcher.current!
+                m.delete(id)
+                app.dropOldPasswords(olderThan: -1)
+                check("deleting the current password card clears it", clip() == nil)
+                Keyboard.press = { _ in true }
+                _ = app.watcher.clearHistory(pinnedToo: true)
+            }
+            if dir.isEmpty { finish() }
+
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
             // Someone using the Mac meanwhile closes the panels, which is right but upsets the checks.
             NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { n in
@@ -114,26 +186,7 @@ enum SelfTest {
             check("menu", app.menu(options: false).items.first?.title == "while open" && app.menu(options: true).items.first?.submenu?.items.count == 4)
             let items = app.menu(options: false).items, all = items.firstIndex { $0.title == "Show All…" }!
             check("a line between the copies and the actions", items[all - 1].isSeparatorItem && all - 1 == min(h.count, d.integer(forKey: Key.display)))
-            let mine = Shortcut.saved(Key.simple)
-            Keyboard.trusted = { false }
-            Shortcut.save(.paste, Key.simple); wait(0.4)
-            check("⌘V left alone without permission", app.hotKeys[Key.simple] == nil && app.hotKeys[Key.shortcut] != nil)
-            Keyboard.trusted = { true }
-            Shortcut.save(mine, Key.simple); wait(0.4); check("other shortcut back", app.hotKeys.count == 2)
-            let cards = Shortcut.saved(Key.shortcut); Shortcut.save(cards, Key.simple); check("one set of keys, one job", Shortcut.saved(Key.shortcut) == nil)
-            Shortcut.save(mine, Key.simple); Shortcut.save(cards, Key.shortcut); wait(0.8); check("both back again", app.hotKeys.count == 2)
-
-            Shortcut.save(nil, Key.simple); wait(0.1); app.toggleStack()
-            check("no queue without a simple shortcut", !app.stack.active)
-            HotKey.refuse = mine
-            Shortcut.save(mine, Key.simple); wait(0.1)
-            check("failed registration is visible", app.hotKeys[Key.simple] == nil && HotKey.unavailable.contains(Key.simple))
-            HotKey.refuse = nil
-            app.retryShortcuts()
-            check("registration recovers", app.hotKeys[Key.simple] != nil && HotKey.unavailable.isEmpty)
-
             // The simple list. Nothing holds the keys down here, so the list closes by itself as if they were let go.
-            let l = app.simple
             var usual = 0; let real = l.usual; l.usual = { _ in usual += 1 }
             hot(Key.simple); check("no list on a quick press", l.holding && !l.isVisible); wait(0.1); check("quick press pastes as usual", usual == 1 && !l.isVisible)
             copy("list a"); copy("list b"); hot(Key.simple); check("quick press defers loading rows", l.model.clips.isEmpty)
@@ -232,31 +285,6 @@ enum SelfTest {
             // Pasting in order. No keys are really pressed: each press of ⌘V is counted instead.
             var presses = 0
             Keyboard.press = { _ in presses += 1; return true }
-            func clip() -> String? { pb.string(forType: .string) }
-            func press() { hot(Key.simple); l.finish() }
-            var pending: (() -> Void)?
-            let schedule = Keyboard.schedule
-            Keyboard.schedule = { _, f in pending = f }
-            copy("pending"); let pendingID = h.latest!
-            app.toggleStack(); copy("queued")
-            let queuedID = h.latest!
-            d.set(true, forKey: Key.panelPastes)
-            b.choose?(queuedID, .normal)
-            pb.clearContents(); pb.setString("replacement", forType: .string)
-            pending?()
-            check("a new copy cancels a delayed paste without dropping the queue", presses == 0 && app.stack.ids == [queuedID] && clip() == "replacement")
-            b.choose?(queuedID, .normal)
-            Keyboard.destination = { 99 }
-            pending?()
-            check("a focus change cancels a paste", presses == 0 && app.stack.ids.first == queuedID)
-            Keyboard.destination = { 42 }
-            b.choose?(queuedID, .normal)
-            pending?()
-            check("a dispatched paste advances the queue", presses == 1 && !app.stack.ids.contains(queuedID))
-            app.stopStack(); presses = 0; Keyboard.schedule = schedule
-            d.set(false, forKey: Key.panelPastes)
-            h.delete(pendingID); h.delete(queuedID)
-            if let c = h.search("replacement").first { h.delete(c.id) }
             Held.modifiers = { [] }; copy("copied before"); app.toggleStack()
             check("starting it waits for copies", app.stack.active && app.stack.ids.isEmpty)
             press(); check("with nothing waiting, pasting is as usual", presses == 1 && clip() == "copied before" && app.stack.active)
@@ -358,9 +386,7 @@ enum SelfTest {
             check("each pane is one width, and fits a small screen", panes.allSatisfy { $0.1.width == panes[0].1.width && $0.1.height > 150 && $0.1.height <= 700 })
             let word = app.rules.installed.first ?? "com.apple.Notes", had = app.rules.own[word]; app.rules.own[word] = Cleanups(trackers: true, invisibles: true, quotes: .curly)
             offscreen(AnyView(AppCleanups(rules: app.rules, id: word)), NSSize(width: 440, height: 300), "cleanups"); app.rules.own[word] = had
-            print("\(checks - failures) passed, \(failures) failed"); fflush(stdout)
-            pb.releaseGlobally()
-            exit(failures == 0 ? 0 : 1)
+            finish()
         }
     }
 }

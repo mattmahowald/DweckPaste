@@ -27,7 +27,9 @@ jobs:
           }
 
       - name: Run the checks
-        run: swift run PasteCheck
+        run: |
+          swift run PasteCheck
+          DWECK_SELFTEST="" swift run DweckPaste
 
       # After the checks, so nothing that fails them gets near the credentials.
       - name: Set up signing

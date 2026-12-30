@@ -200,7 +200,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pressPaste(after: delay)
     }
 
-    /// From here each new copy waits its turn, and each press of the paste shortcut pastes the oldest one waiting.
     private var canQueue: Bool { hotKeys[Key.simple] != nil && Keyboard.canPaste }
 
     @objc func toggleStack() {
@@ -286,7 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t); c.id = id }
         watcher.noticeCopy()
         guard watcher.place(c, plain: plain) else { return }
-        history.used(id)
+        if !history.used(id) { NSSound.beep() }
         updateIcon()
         guard paste else { return }
         guard Keyboard.canPaste else {
@@ -362,7 +361,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let queued = waiting().count
         if !canQueue {
             menu.addItem(NSMenuItem(title: "To queue copies, enable the list shortcut and allow pasting", action: nil, keyEquivalent: ""))
-        } else { add(menu, "Paste Copies in Order" + (stack.active ? " (\(queued) waiting)" : ""), #selector(toggleStack)).state = stack.active ? .on : .off }
+        } else {
+            add(menu, "Paste Copies in Order" + (stack.active ? " (\(queued) waiting)" : ""), #selector(toggleStack)).state = stack.active ? .on : .off
+        }
         menu.addItem(.separator())
 
         let converted = watcher.converted

@@ -189,8 +189,10 @@ do {
     watcher.place(history.clip(id: pinned)!)
     yes("clear preserves current pin", watcher.clearHistory(pinnedToo: false) && pb.string(forType: .string) == "fresh")
     watcher.shouldRecord = { false }
-    put([.string: "skipped"])
-    yes("clear preserves skipped copy", watcher.clearHistory(pinnedToo: true) && pb.string(forType: .string) == "skipped")
+    watcher.cleanups = { _ in .standard }
+    put([.string: "https://example.org/?utm_source=skipped"])
+    watcher.activated("other")
+    yes("clear preserves skipped copy", watcher.clearHistory(pinnedToo: true) && pb.string(forType: .string) == "https://example.org/" && watcher.converted)
 }
 
 // A later writer must win even when a pasteboard provider changes the copy mid-read.
@@ -290,6 +292,11 @@ try! Data("not a database, just some text that is long enough to be read".utf8).
 up = History(file: f2); up!.add(Clip(text: "ok")); up = nil
 yes("damaged file set aside", History(file: f2).count == 1 && FileManager.default.fileExists(atPath: f2.path + ".damaged"))
 
+try! Data("a second damaged file with different contents".utf8).write(to: f2)
+_ = History(file: f2)
+let recoveries = try! FileManager.default.contentsOfDirectory(at: f2.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+yes("a second recovery preserves both files", recoveries.filter { $0.pathExtension == "damaged" }.count == 2)
+
 // A busy file must never be moved aside, or keep accepting copies after saving is disabled.
 do {
     let file = dir.appendingPathComponent("locked.db")
@@ -314,11 +321,16 @@ do {
     let disk = History(file: file)
     disk.add(Clip(text: "before"))
     precondition(sqlite3_open(file.path, &db) == SQLITE_OK)
+    let firstID = disk.latest!
+    disk.add(Clip(text: "second"))
+    disk.options.moveUsedToTop = true
     sql("BEGIN IMMEDIATE")
+    yes("failed raise leaves order and selection intact", !disk.used(firstID) && disk.lastUsed == nil && disk.search("").first?.text == "second")
     yes("blocked saving and opening are reported", live.storageWarning != nil && blocked.storageWarning != nil)
     yes("a failed clear reports failure and retains copies", !disk.clear() && disk.count > 0)
     yes("a locked duplicate cannot claim success", !disk.add(Clip(text: "before", html: Data("changed".utf8))))
     sql("ROLLBACK")
+    yes("retrying the raise succeeds", disk.used(firstID) && disk.lastUsed == firstID && disk.search("").first?.text == "before")
     yes("editing a missing snippet fails", !disk.rename(9876, "Lost"))
     yes("retrying clear succeeds", disk.clear() && disk.count == 0)
     sqlite3_close(db)
@@ -400,6 +412,24 @@ do {
     }
     put([.string: "x1", .init("org.nspasteboard.ConcealedType"): ""]); p.record(pb); p.clear(); yes("clear drops passwords", p.search("").isEmpty)
     p.options.passwords = .never; yes("never keep", !p.record(pb))
+}
+// A full first page must leave room to scroll even with pins and temporary passwords.
+do {
+    let h = History(file: nil)
+    h.options.passwords = .once
+    for i in 0..<151 { h.add(Clip(text: "row \(i)")) }
+    let pin = h.search("row 0").first!.id
+    h.pin(pin, true)
+    for secrets in 0...2 {
+        if secrets > 0 { put([.string: "secret \(secrets)"]); h.record(pb, app: "com.apple.Passwords") }
+        for pins in [true, false] {
+            let first = h.search("", limit: 100, pinsFirst: pins)
+            let all = h.search("", limit: 200, pinsFirst: pins)
+            yes("stable second page with \(secrets) secrets and pinsFirst \(pins)",
+                first.count == 100 && all.count == 151 + secrets && first.map(\.id) == all.prefix(100).map(\.id))
+            if pins { yes("pin retains priority", first.first?.id == pin) }
+        }
+    }
 }
 // Link pages
 do {
@@ -502,15 +532,20 @@ do {
     s!.delete(sig); check("deleting is the way to remove one", names(), "-")
 }
 do {
-    let h = History(file: nil)
-    h.options.limit = 1
+    let file = dir.appendingPathComponent("capacity.db")
+    var options = HistoryOptions()
+    options.limit = 100
+    let h = History(file: file, options: options)
     h.add(Clip(text: "keep"))
+    for i in 1..<100 { h.add(Clip(text: String(i))) }
     let a = h.addSnippet(name: "Home", text: "Thanks")
     yes("a new snippet takes no unpinned slot", h.search("keep").count == 1 && h.pinned == 1)
+    let reopened = History(file: file, options: options)
+    yes("at capacity, 100 ordinary copies and a snippet survive restart", reopened.unpinned == 100 && reopened.pinned == 1 && reopened.search("keep").count == 1)
     let b = h.addSnippet(name: "Work", text: "Thanks")
     yes("identical snippets have separate names", a != b && h.search("Home").count == 1 && h.search("Work").count == 1)
     h.add(Clip(text: "Thanks", html: Data("<b>Thanks</b>".utf8)))
-    yes("copying the same words cannot edit a snippet", h.clip(id: a!)?.html == nil && h.pinned == 2 && h.unpinned == 1)
+    yes("copying the same words cannot edit a snippet", h.clip(id: a!)?.html == nil && h.pinned == 2 && h.unpinned == 100)
 }
 // A 0.1.5 history, from before snippets had names, keeps its pins
 do {

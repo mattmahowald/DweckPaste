@@ -124,7 +124,12 @@ public final class History: ObservableObject {
                 store = try! Store(file: nil)
                 storageWarning = "Couldn’t open history. New copies are in memory only. Quit and reopen DweckPaste to retry."
             }
-        } else { store = try! Store(file: nil) }
+        } else {
+            store = try! Store(file: nil)
+            if let file, FileManager.default.fileExists(atPath: file.path) {
+                storageWarning = "Saving is off. An earlier history file remains on disk."
+            }
+        }
         count = store.number("SELECT count(*) FROM clips")
         if store.file != nil { upgrade() }
         trim()
@@ -201,7 +206,7 @@ public final class History: ObservableObject {
     /// Pictures nobody has read yet, newest first.
     public func unread(_ n: Int) -> [Int64] {
         var ids: [Int64] = []
-        store.run("SELECT id FROM clips WHERE kind = 1 AND words IS NULL ORDER BY ord DESC LIMIT ?", [n]) { ids.append(Store.id($0)) }
+        store.run("SELECT id FROM clips WHERE kind = 1 AND words IS NULL AND data IS NOT NULL ORDER BY ord DESC LIMIT ?", [n]) { ids.append(Store.id($0)) }
         return ids
     }
 
@@ -382,7 +387,7 @@ public final class History: ObservableObject {
         if id < 0 { secrets.removeAll { $0.id == id }; removed?(id); return true }
         guard store.change("DELETE FROM clips WHERE id = ?", [id]) else { return false }
         if lastUsed == id { lastUsed = nil }
-        count -= 1
+        recount()
         removed?(id)
         return true
     }
@@ -397,11 +402,12 @@ public final class History: ObservableObject {
     }
 
     /// Panels locate this ID in their own ordering, falling back to their first row.
-    public func used(_ id: Int64) {
+    @discardableResult public func used(_ id: Int64) -> Bool {
         if options.moveUsedToTop, id > 0 {
-            guard store.change("UPDATE clips SET ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?", [id]) else { return }
+            guard store.change("UPDATE clips SET ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?", [id]) else { return false }
         }
         lastUsed = id
+        return true
     }
 
     // MARK: Disk

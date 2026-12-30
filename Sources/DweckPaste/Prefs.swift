@@ -28,7 +28,8 @@ enum MenuClicks: String, CaseIterable {
 
 enum Prefs {
     #if DEBUG
-    static let d = AppDelegate.staged ? UserDefaults(suiteName: "local.dweckpaste." + UUID().uuidString)! : .standard
+    static let testSuite = "local.dweckpaste." + UUID().uuidString
+    static let d = AppDelegate.staged ? UserDefaults(suiteName: testSuite)! : .standard
     #else
     static let d = UserDefaults.standard
     #endif

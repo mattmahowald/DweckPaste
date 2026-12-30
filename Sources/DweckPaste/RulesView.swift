@@ -61,7 +61,7 @@ struct RulesView: View {
             } header: {
                 Text("When Pasting Into")
             } footer: {
-                Text("Apps not listed here get your copy unchanged.").frame(maxWidth: .infinity, alignment: .leading)
+                Text("Other apps keep the original format. The clean-ups above still apply to text, HTML and links. RTF and web archives keep their original contents.").frame(maxWidth: .infinity, alignment: .leading)
             }
         } bar: {
             HStack {
