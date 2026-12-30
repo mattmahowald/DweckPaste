@@ -4,7 +4,7 @@ import PasteCore
 import SwiftUI
 
 /// The plain list for the paste shortcut. A quick press pastes as usual; holding the keys shows the history,
-/// and F then turns it into a small search that stays open.
+/// Space shows the whole of an item, and F turns it into a small search that stays open.
 final class SimpleList: NSPanel {
     let model: BarModel
     var choose: ((Int64) -> Void)?
@@ -12,6 +12,8 @@ final class SimpleList: NSPanel {
     var usual: ((_ after: Double) -> Void)?
     /// Esc was pressed, which also stops pasting in order.
     var escaped: (() -> Void)?
+    private lazy var preview = Preview(model)
+    private var paused: SystemShortcutsPaused?
     private var shortcut: Shortcut?
     private var timer: Timer?
     private var since = Date()
@@ -63,23 +65,37 @@ final class SimpleList: NSPanel {
             self.model.selected = i; self.moved = true; self.finish()
         }))
         makeKeyAndOrderFront(nil); announce()
+        if holding { paused = SystemShortcutsPaused() }
+    }
+    private func showPreview() { if model.previewing { preview.show(above: frame, beside: true) } else { preview.orderOut(nil) } }
+    func togglePreview() { guard model.clip != nil else { NSSound.beep(); return }; model.previewing.toggle(); showPreview() }
+    /// Left and right flip through the photos of a stack while it is previewed. False when there is nothing to flip.
+    private func flip(_ n: Int) -> Bool {
+        guard model.previewing, let c = model.clip, c.isStack else { return false }
+        if model.flip(c, n) {
+            showPreview()
+            NSAccessibility.post(element: self, notification: .announcementRequested,
+                                 userInfo: [.announcement: "Photo \(model.page(c) + 1) of \(c.photos)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
+        return true
     }
     func search() {
         guard holding || isVisible, !model.searching, queue == nil else { return }
         show(); moved = true
         setFrame(NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height + SimpleView.field), display: true)
         model.searching = true
+        showPreview()
         focusSearch()
     }
-    func step(_ n: Int) { show(); model.move(n); moved = true; announce() }
+    func step(_ n: Int) { show(); model.move(n); moved = true; showPreview(); announce() }
     private func announce() {
         guard let c = model.clip else { return }
         NSAccessibility.post(element: self, notification: .announcementRequested,
                              userInfo: [.announcement: "\(model.selected + 1): \(c.title)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    private func stop() { timer?.invalidate(); timer = nil; claimed = []; holding = false }
-    func cancel() { stop(); queue = nil; model.searching = false; if isVisible { orderOut(nil) } }
+    private func stop() { timer?.invalidate(); timer = nil; claimed = []; paused = nil; holding = false }
+    func cancel() { stop(); queue = nil; model.searching = false; model.previewing = false; preview.orderOut(nil); if isVisible { orderOut(nil) } }
     private func escape() { cancel(); escaped?() }
     func finish() {
         guard holding || model.searching else { return }
@@ -97,9 +113,15 @@ final class SimpleList: NSPanel {
         case kVK_PageDown: step(10)
         case kVK_PageUp: step(-10)
         case kVK_Return, kVK_ANSI_KeypadEnter: finish()
-        case kVK_Escape: escape()
+        case kVK_Escape: if model.previewing { togglePreview() } else { escape() }
+        // A space can start no search, so an empty field gives it to the preview.
+        case kVK_Space where model.query.isEmpty || model.previewing: if !e.isARepeat { togglePreview() }
+        case kVK_LeftArrow, kVK_RightArrow: return flip(Int(e.keyCode) == kVK_RightArrow ? 1 : -1)
         default:
-            guard e.modifierFlags.contains(.command) else { return false }
+            guard e.modifierFlags.contains(.command) else {
+                if model.previewing { togglePreview() }     // typing changes what is listed
+                return false
+            }
             let letter = e.characters(byApplyingModifiers: [])?.lowercased() ?? ""
             return editSearch(letter) || holding || letter == "f"
         }
@@ -116,6 +138,8 @@ final class SimpleList: NSPanel {
     }
     override func keyDown(with e: NSEvent) {
         switch Int(e.keyCode) {
+        case kVK_Space: if !e.isARepeat { togglePreview() }
+        case kVK_RightArrow where flip(1), kVK_LeftArrow where flip(-1): break
         case kVK_DownArrow, kVK_RightArrow: step(1)
         case kVK_UpArrow, kVK_LeftArrow: step(-1)
         case kVK_PageDown: step(10)
@@ -124,8 +148,9 @@ final class SimpleList: NSPanel {
         case kVK_End: step(model.clips.count)
         case kVK_Return, kVK_ANSI_KeypadEnter: finish()
         case kVK_Escape: escape()
-        case kVK_Delete: if let c = model.clip { model.delete(c.id); announce() }
-        case let c where c == shortcut?.code: step(e.modifierFlags.contains(.shift) && shortcut?.flags.contains(.shift) == false ? -1 : 1)
+        case kVK_Delete: if let c = model.clip { model.delete(c.id); if model.clip == nil { model.previewing = false }; showPreview(); announce() }
+        // The key that opened the list may still be down, and repeating.
+        case let c where c == shortcut?.code: if !e.isARepeat { step(e.modifierFlags.contains(.shift) && shortcut?.flags.contains(.shift) == false ? -1 : 1) }
         case _ where e.characters(byApplyingModifiers: [])?.lowercased() == "f": search()
         default: NSSound.beep()
         }

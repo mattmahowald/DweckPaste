@@ -90,6 +90,21 @@ enum Held {
     }
 }
 
+/// Pauses macOS's own shortcuts for as long as it is kept, so ⌘Space reaches the list instead of opening Spotlight.
+/// This app's shortcuts pause too, and arrive at the key window as ordinary keys. macOS allows it only with the
+/// Accessibility permission, and lifts it by itself if the app quits. Keep it only while keys are held.
+final class SystemShortcutsPaused {
+    private let token: UnsafeMutableRawPointer
+    init?() {
+        #if DEBUG
+        if AppDelegate.staged { return nil }
+        #endif
+        guard Keyboard.canPaste, let t = PushSymbolicHotKeyMode(OptionBits(kHIHotKeyModeAllDisabled)) else { return nil }
+        token = t
+    }
+    deinit { PopSymbolicHotKeyMode(token) }
+}
+
 enum Keyboard {
     /// The self-test replaces system input and focus without posting real keystrokes.
     static var trusted: () -> Bool = { AXIsProcessTrusted() }
