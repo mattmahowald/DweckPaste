@@ -120,12 +120,14 @@ struct BarView: View {
                             // Once cards are being picked, a click picks another instead of pasting.
                             .onTapGesture { act(c, model.marked.isEmpty && !NSEvent.modifierFlags.contains(.command) ? .use(.normal) : .mark) }
                             .contextMenu {
-                                Button("Paste") { act(c, .use(.normal)) }
-                                if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
+                                let picked = model.marked.contains(c.id)
+                                let group = picked && model.marked.count > 1
+                                Button(group ? "Paste \(model.marked.count) Together" : "Paste") { act(c, .use(.normal)) }
+                                if group || c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
                                 else if c.hasWords { Button("Paste Its Text") { act(c, .use(.plain)) } }
-                                Button("Copy") { act(c, .use(.copy)) }
+                                Button(group ? "Copy \(model.marked.count) Together" : "Copy") { act(c, .use(.copy)) }
                                 if c.editable { Button("Edit…") { act(c, .edit) } }
-                                if c.kind == .text, !c.secret { Button(model.marked.contains(c.id) ? "Deselect" : "Select to Paste Together") { act(c, .mark) } }
+                                if !c.secret { Button(picked ? "Deselect" : "Select to Paste Together") { act(c, .mark) } }
                                 Divider()
                                 if !c.secret {
                                     Button("Preview") { act(c, .preview) }

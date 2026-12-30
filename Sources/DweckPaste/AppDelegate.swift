@@ -238,11 +238,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateIcon()
     }
 
-    /// Several copies as one block. The block is a copy of its own, so it is in the history afterwards.
+    /// Text makes a new history entry. Media stays in its original cards.
     private func useTogether(_ ids: [Int64], paste: Bool, plain: Bool) {
         if ids.count == 1 { use(ids[0], paste: paste, plain: plain); return }
-        guard let c = Clip.merged(ids.compactMap(history.clip(id:))), history.add(c), let id = history.latest else { NSSound.beep(); return }
-        use(id, paste: paste, plain: plain)
+        let clips = ids.compactMap(history.clip(id:))
+        guard clips.count == ids.count, !clips.contains(where: \.secret) else { NSSound.beep(); return }
+        if clips.allSatisfy({ $0.kind == .text }) {
+            guard let c = Clip.merged(clips), history.add(c), let id = history.latest else { NSSound.beep(); return }
+            use(id, paste: paste, plain: plain)
+        } else {
+            place(clips, paste: paste, plain: plain)
+        }
     }
 
     /// Wait for the panel to release focus. A new copy or a different destination cancels the paste.
@@ -296,12 +302,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func use(_ id: Int64, paste: Bool, plain: Bool = false, after delay: Double = 0.15, to target: pid_t? = nil) {
-        guard var c = history.clip(id: id) else { return }
-        // As plain text, a picture is the words in it. One without any stays a picture.
-        if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t); c.id = id }
+        guard let c = history.clip(id: id) else { return }
+        place([c], paste: paste, plain: plain, after: delay, to: target)
+    }
+
+    private func place(_ clips: [Clip], paste: Bool, plain: Bool, after delay: Double = 0.15, to target: pid_t? = nil) {
         watcher.noticeCopy()
-        guard watcher.place(c, plain: plain) else { return }
-        if !history.used(id) { NSSound.beep() }
+        guard watcher.place(clips, plain: plain) else { NSSound.beep(); return }
+        if clips.count == 1, !history.used(clips[0].id) { NSSound.beep() }
         updateIcon()
         guard paste else { return }
         guard Keyboard.canPaste else {

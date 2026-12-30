@@ -22,11 +22,10 @@ final class BarModel: ObservableObject {
     var clip: Clip? { clips.indices.contains(selected) ? clips[selected] : nil }
     func reload() { clips = only.map(history.listed) ?? history.search(query, limit: limit, pinsFirst: pinsFirst) }
 
-    /// Adds a card to the ones to paste together, or takes it out again. False when it can't be joined to others:
-    /// only text can, and a password never is.
+    /// One-paste passwords must be dispatched individually so they can be consumed.
     func mark(_ c: Clip) -> Bool {
         if let i = marked.firstIndex(of: c.id) { marked.remove(at: i); return true }
-        guard c.kind == .text, !c.secret else { return false }
+        guard !c.secret else { return false }
         marked.append(c.id); return true
     }
     func unmark() { marked = [] }
@@ -83,7 +82,7 @@ final class Bar: NSPanel {
     enum Use { case normal, plain, copy }
     let model: BarModel
     var choose: ((Int64, Use) -> Void)?
-    /// Several cards at once, as one block.
+    /// Several cards in one paste.
     var chooseMany: (([Int64], Use) -> Void)?
     /// Several cards to paste one after another.
     var queue: (([Int64]) -> Void)?
@@ -156,6 +155,7 @@ final class Bar: NSPanel {
 
     private func released() {
         timer?.invalidate(); timer = nil; escape = nil; holding = false
+        guard model.marked.isEmpty else { return }
         switch Prefs.release {
         case .moved: if moved { pick(.normal) }
         case .always: pick(.normal)
@@ -174,8 +174,8 @@ final class Bar: NSPanel {
         guard let c = model.clip else { NSSound.beep(); return }
         hide(); choose?(c.id, u)
     }
-    /// Return with cards marked: all of them as one block, or with ⌘ one paste at a time.
-    private func pickMarked(_ u: Use, inTurn: Bool) {
+    private func pickSelection(_ u: Use, inTurn: Bool = false) {
+        guard !model.marked.isEmpty else { pick(u); return }
         let ids = model.marked
         hide()
         if inTurn { queue?(ids) } else { chooseMany?(ids, u) }
@@ -195,7 +195,8 @@ final class Bar: NSPanel {
         guard let i = model.clips.firstIndex(where: { $0.id == c.id }) else { return }
         model.selected = i
         switch a {
-        case .use(let u): pick(u)
+        case .use(let u):
+            if model.marked.contains(c.id) { pickSelection(u) } else { pick(u) }
         case .pin: model.pin(c); changed()
         case .preview: model.previewing = true; changed()
         case .delete: model.delete(c.id); changed()
@@ -224,7 +225,7 @@ final class Bar: NSPanel {
         case kVK_End: step(model.clips.count)
         case kVK_Return, kVK_ANSI_KeypadEnter:
             let u: Use = mods == .shift ? .plain : mods == .option ? .copy : .normal
-            if model.marked.isEmpty { pick(u) } else { pickMarked(u, inTurn: mods == .command) }
+            pickSelection(u, inTurn: mods == .command)
         case kVK_Escape:
             if model.previewing { model.previewing = false; changed() } else if !model.marked.isEmpty { model.unmark() } else if !model.query.isEmpty { model.query = "" } else { hide() }
         case kVK_Space where mods.isEmpty && (model.query.isEmpty || model.previewing): model.previewing.toggle(); changed()
@@ -238,7 +239,10 @@ final class Bar: NSPanel {
             }
             if letter == "p", mods == .option || mods == .command, let c = model.clip { model.pin(c); changed(); return true }
             if letter == "s", mods == .option, let c = model.clip { mark(c); return true }
-            if letter == "c", mods == .command, (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0 { pick(.copy); return true }
+            if letter == "c", mods == .command, (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0 {
+                pickSelection(.copy)
+                return true
+            }
             if letter == "e", mods == .command, let c = model.clip { edit(c); return true }
             if letter == ",", mods == .command { hide(); settings?(); return true }
             if letter == "s", mods == .command { if let c = model.clip, !c.secret { hide(); snippet?(c.id) } else { NSSound.beep() }; return true }
