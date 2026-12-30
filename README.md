@@ -86,6 +86,7 @@ Your history has no size limit unless you set one, and you can change both short
 While copies are waiting, the menu bar icon becomes a stack with the number left. Hold ⌘ after V to see them. To stop early, hold ⌘ and press **Esc**, or choose Paste Copies in Order again.
 
 Either way, lists and headings are fixed for the app you paste into, as with any other copy. Only text can be joined into a block. A password is never joined, and when it is pasted in turn it still disappears after that one paste.
+
 ## Snippets for what you paste again and again
 
 Give a copy a name and it becomes a snippet: an email sign-off, your address, the reply you send every week. Select its card and press **⌘S**, or right-click it and choose **Save as Snippet**.
