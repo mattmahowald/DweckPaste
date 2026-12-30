@@ -263,15 +263,18 @@ internal sealed class CardBar : Window
 /// The bar's contents. The search box stays where it is while the cards under it are replaced, so typing never loses the keyboard.
 internal sealed class CardsFrame : Border
 {
-    private readonly ContentControl hints = new() { Focusable = false, VerticalAlignment = VerticalAlignment.Center }, body = new() { Focusable = false };
+    private readonly FittingRow hints = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0), ClipToBounds = true };
+    private readonly ContentControl body = new() { Focusable = false };
 
     public CardsFrame(TextBox search, Action newSnippet)
     {
         var p = Ui.P;
         var field = Ui.Rounded(Ui.Split(search, Ui.Glyph("\uE721", 14, p.Secondary)), p.Faint, 16, new Thickness(12, 0, 12, 0));
         field.Width = 300; field.Height = 32;
-        var top = Ui.Split(Ui.Row(12, field, Ui.IconButton("\uE710", "New snippet (Ctrl+N)", newSnippet)), hints);
-        top.Margin = new Thickness(20, 16, 20, 14);
+        var left = Ui.Row(12, field, Ui.IconButton("\uE710", "New snippet (Ctrl+N)", newSnippet));
+        var top = new DockPanel { Margin = new Thickness(20, 16, 20, 14) };
+        DockPanel.SetDock(left, Dock.Left);
+        top.Children.Add(left); top.Children.Add(hints);
         DockPanel.SetDock(top, Dock.Top);
         var all = new DockPanel();
         all.Children.Add(top); all.Children.Add(body);
@@ -282,9 +285,12 @@ internal sealed class CardsFrame : Border
     {
         var p = Ui.P;
         string paste = pastes ? "Paste" : "Copy";
-        hints.Content = model.Marked.Count == 0
-            ? Ui.Row(14, Ui.Hint("Enter", paste), Ui.Hint("Shift+Enter", "Plain text"), Ui.Hint("Space", "Preview"), Ui.Hint("Alt+P", "Pin"), Ui.Hint("Ctrl+E", "Edit"), Ui.Hint("Ctrl+S", "Snippet"), Ui.Hint("Alt+S", "Select several"))
-            : Ui.Row(14, Ui.Hint("Enter", $"{paste} {model.Marked.Count} together"), Ui.Hint("Ctrl+Enter", "Paste one at a time"), Ui.Hint("Alt+S", "Select"), Ui.Hint("Esc", "Clear"));
+        // The most useful first: on a narrow screen the later ones are left out.
+        UIElement[] keys = model.Marked.Count == 0
+            ? [Ui.Hint("Enter", paste), Ui.Hint("Shift+Enter", "Plain text"), Ui.Hint("Space", "Preview"), Ui.Hint("Alt+S", "Select several"), Ui.Hint("Alt+P", "Pin"), Ui.Hint("Ctrl+E", "Edit"), Ui.Hint("Ctrl+S", "Snippet")]
+            : [Ui.Hint("Enter", $"{paste} {model.Marked.Count} together"), Ui.Hint("Ctrl+Enter", "Paste one at a time"), Ui.Hint("Esc", "Clear"), Ui.Hint("Alt+S", "Select")];
+        hints.Children.Clear();
+        foreach (var key in keys) hints.Children.Add(key);
         if (model.Clips.Count == 0)
         {
             bool searching = model.Query.Length > 0;
@@ -361,7 +367,7 @@ internal static class CardsView
         var tint = new SolidColorBrush(from.Tint);
 
         var title = Ui.Row(5, Ui.Text(clip.Name ?? clip.KindName(), 13, bold: true, color: Brushes.White, wrap: false));
-        if (clip.Pinned) title.Children.Add(Ui.Glyph("\uE718", 10, Brushes.White));
+        if (clip.Pinned) title.Children.Add(new Border { Child = Ui.Glyph("\uE718", 10, Brushes.White), Margin = new Thickness(6, 3, 0, 0) });
         var names = Ui.Column(1, title);
         if (clip.Date != null) names.Children.Add(Ui.Text(clip.Ago(), 11, color: Brushes.White, wrap: false));
         names.VerticalAlignment = VerticalAlignment.Center;

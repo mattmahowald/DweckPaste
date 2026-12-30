@@ -64,22 +64,24 @@ internal static class Showcase
             report.Add($"{Path.GetFileName(file)}: {new FileInfo(file).Length:N0} bytes");
         }
 
+        // As wide as the bar would be on this machine's screen.
+        double wide = Math.Min(1400, SystemParameters.WorkArea.Width - 72);
         var cards = new ListModel(history);
         cards.Open();
         var bar = new CardsFrame(CardsView.SearchBox(), () => { });
         bar.Show(cards, pastes: true, (_, _) => { });
-        Save("cards", Desk(bar, 1400, CardBar.BarHeight));
+        Save("cards", Desk(bar, wide, CardBar.BarHeight));
 
         cards.Move(2);
         cards.SetPreviewing(true);
         var chosen = history.ClipWithId(cards.Clip!.Id)!;
         var both = new DockPanel { LastChildFill = false };
-        var preview = new Border { Child = CardsView.Preview(chosen, Ui.Picture(chosen.Image ?? history.Thumb(chosen.Id))), Width = 680, Height = 300, Margin = new Thickness(0, 0, 0, 12) };
+        var preview = new Border { Child = CardsView.Preview(chosen, Ui.Picture(chosen.Image ?? history.Thumb(chosen.Id))), Width = Math.Min(680, wide - 40), Height = 300, Margin = new Thickness(0, 0, 0, 12) };
         var under = new CardsFrame(CardsView.SearchBox(), () => { }) { Height = CardBar.BarHeight };
         under.Show(cards, pastes: true, (_, _) => { });
         DockPanel.SetDock(under, Dock.Bottom); DockPanel.SetDock(preview, Dock.Bottom);
         both.Children.Add(under); both.Children.Add(preview);
-        Save("cards-preview", Desk(both, 1400, CardBar.BarHeight + 312));
+        Save("cards-preview", Desk(both, wide, CardBar.BarHeight + 312));
 
         var searched = new ListModel(history);
         searched.Open();
@@ -88,14 +90,14 @@ internal static class Showcase
         searched.Query = "invoice";
         var found = new CardsFrame(box, () => { });
         found.Show(searched, pastes: true, (_, _) => { });
-        Save("cards-search", Desk(found, 1400, CardBar.BarHeight));
+        Save("cards-search", Desk(found, wide, CardBar.BarHeight));
 
         var several = new ListModel(history);
         several.Open();
         foreach (var c in several.Clips.Where(c => c.Kind == ClipKind.Text && !c.Pinned).Take(2).ToList()) several.Mark(c);
         var picking = new CardsFrame(CardsView.SearchBox(), () => { });
         picking.Show(several, pastes: true, (_, _) => { });
-        Save("cards-several", Desk(picking, 1400, CardBar.BarHeight));
+        Save("cards-several", Desk(picking, wide, CardBar.BarHeight));
 
         var list = new ListModel(history, pinsFirst: false);
         list.OpenAt(history.Current?.Id);

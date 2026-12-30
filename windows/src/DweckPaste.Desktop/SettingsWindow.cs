@@ -210,7 +210,7 @@ internal sealed class SettingsPanes(SettingsContext context, SettingsWindow wind
         }
         search.TextChanged += (_, _) => List();
         List();
-        var heading = Ui.Split(Ui.Text("When pasting into", 14, bold: true), search);
+        var heading = Ui.Split(Ui.Text("When pasting into", 14, bold: true), Ui.Row(8, Ui.Glyph("\uE721", 14, Ui.P.Secondary), search));
         ((FrameworkElement)heading.Children[0]).VerticalAlignment = VerticalAlignment.Bottom;
         heading.Margin = new Thickness(0, 20, 0, 8);
         var buttons = Ui.Row(8,
@@ -334,6 +334,8 @@ internal sealed class ShortcutField : Button
     {
         this.keys = keys; this.recording = recording; this.chosen = chosen;
         MinWidth = 150; Padding = new Thickness(12, 5, 12, 6);
+        // A control of our own doesn't pick up the look Windows gives its buttons unless it asks for it.
+        SetResourceReference(StyleProperty, typeof(Button));
         AutomationProperties.SetName(this, $"{name} shortcut, {keys?.Label ?? "none"}");
         Show(null);
         Click += (_, _) => Listen(!listening);

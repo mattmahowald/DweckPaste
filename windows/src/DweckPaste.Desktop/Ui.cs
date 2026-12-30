@@ -124,6 +124,42 @@ internal static class Ui
     public static bool IsDown(ModifierKeys keys) => (Keyboard.Modifiers & keys) == keys;
 }
 
+/// A row that shows as many of its pieces as fit, the first ones first, against its right-hand edge.
+internal sealed class FittingRow : Panel
+{
+    private const double Gap = 14;
+    private int shown;
+    private double used;
+
+    protected override Size MeasureOverride(Size available)
+    {
+        double height = 0;
+        shown = 0; used = 0;
+        foreach (UIElement child in InternalChildren)
+        {
+            child.Measure(new Size(double.PositiveInfinity, available.Height));
+            double next = used + (shown > 0 ? Gap : 0) + child.DesiredSize.Width;
+            if (next > available.Width) break;
+            used = next; shown++;
+            height = Math.Max(height, child.DesiredSize.Height);
+        }
+        return new Size(used, height);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        double x = final.Width - used;
+        for (int i = 0; i < InternalChildren.Count; i++)
+        {
+            var child = InternalChildren[i];
+            if (i >= shown) { child.Arrange(new Rect(0, 0, 0, 0)); continue; }
+            child.Arrange(new Rect(x, (final.Height - child.DesiredSize.Height) / 2, child.DesiredSize.Width, child.DesiredSize.Height));
+            x += child.DesiredSize.Width + Gap;
+        }
+        return final;
+    }
+}
+
 /// An on/off switch as Windows' own Settings draws it. To the keyboard and to screen readers it is a toggle button.
 internal sealed class Switch : ToggleButton
 {
