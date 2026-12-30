@@ -32,7 +32,7 @@ extension View {
     }
 }
 
-/// What each app receives when you paste.
+/// What each app receives when you paste, and how text is tidied on the way.
 struct RulesView: View {
     @ObservedObject var rules: Rules
     @State private var picking = false
@@ -46,19 +46,17 @@ struct RulesView: View {
         let shown = query.isEmpty ? all : all.filter { Rules.name($0).localizedCaseInsensitiveContains(query) }
         Pane {
             Section {
+                CleanupOptions(cleanups: $rules.usual)
+            } header: {
+                Text("Tidy Text as You Paste")
+            } footer: {
+                Text("Your history keeps what you copied. Code, passwords, files, pictures and copies from Office apps are never changed.").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section {
                 if all.count >= Self.searchFrom {
                     TextField("Search apps", text: $query, prompt: Text("Search apps")).labelsHidden().textFieldStyle(.roundedBorder)
                 }
-                ForEach(shown, id: \.self) { id in
-                    LabeledContent {
-                        Picker("Format for \(Rules.name(id))", selection: Binding(get: { rules[id] }, set: { rules.map[id] = $0 })) {
-                            ForEach(Format.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        .labelsHidden().fixedSize()
-                        RemoveButton(title: "Remove the rule for \(Rules.name(id))") { rules.map[id] = nil }
-                    } label: { AppLabel(id: id) }
-                    .contextMenu { Button("Remove Rule") { rules.map[id] = nil } }
-                }
+                ForEach(shown, id: \.self) { RuleRow(rules: rules, id: $0) }
                 if shown.isEmpty { Text(all.isEmpty ? "No rules yet." : "No apps match your search.").foregroundStyle(.secondary) }
             } header: {
                 Text("When Pasting Into")
@@ -74,8 +72,91 @@ struct RulesView: View {
         }
         .appPicker($picking) { id in if rules.map[id] == nil { rules.map[id] = .rich } }
         .confirmationDialog("Reset the formatting rules?", isPresented: $asking) {
-            Button("Reset", role: .destructive) { rules.map = Rules.defaults }
-        } message: { Text("The rules you added or changed will be replaced by the ones DweckPaste started with.") }
+            Button("Reset", role: .destructive) { rules.reset() }
+        } message: { Text("The rules and tidying choices you changed will be replaced by the ones DweckPaste started with.") }
+    }
+}
+
+/// One app: the format it receives, and a link to how text is tidied for it.
+private struct RuleRow: View {
+    @ObservedObject var rules: Rules
+    let id: String
+    @State private var tidying = false
+
+    var body: some View {
+        let name = Rules.name(id)
+        LabeledContent {
+            Picker("Format for \(name)", selection: Binding(get: { rules[id] }, set: { rules.map[id] = $0 })) {
+                ForEach(Format.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .labelsHidden().fixedSize()
+            RemoveButton(title: "Remove the rule for \(name)") { rules.remove(id) }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                AppLabel(id: id)
+                Button(rules.own[id].map { "Tidies its own way: \($0.summary)" } ?? "Tidies the usual way") { tidying = true }
+                    .buttonStyle(.link).font(.callout).lineLimit(1)
+                    .help("Choose how text is tidied for \(name)")
+                    .accessibilityLabel("How text is tidied for \(name)")
+                    .popover(isPresented: $tidying, arrowEdge: .bottom) { AppCleanups(rules: rules, id: id) }
+            }
+        }
+        .contextMenu { Button("Remove Rule") { rules.remove(id) } }
+    }
+}
+
+extension Cleanups {
+    /// A few words for a row, such as "links, curly quotes".
+    var summary: String {
+        let on = [trackers ? "links" : nil, invisibles ? "invisible characters" : nil, spacing ? "blank space" : nil,
+                  quotes == .straight ? "straight quotes" : quotes == .curly ? "curly quotes" : nil].compactMap { $0 }
+        return on.isEmpty ? "nothing" : on.joined(separator: ", ")
+    }
+}
+
+/// The four clean-ups, for every app or for one. Meant for a form.
+struct CleanupOptions: View {
+    @Binding var cleanups: Cleanups
+
+    var body: some View {
+        Toggle(isOn: $cleanups.trackers) {
+            Text("Remove tracking from links")
+            Text("Such as utm_source and fbclid. The rest of the link stays.")
+        }
+        Toggle(isOn: $cleanups.invisibles) {
+            Text("Remove invisible characters")
+            Text("Zero-width characters and non-breaking spaces left by chats and web pages.")
+        }
+        Toggle(isOn: $cleanups.spacing) {
+            Text("Trim blank space")
+            Text("At the start and end, and where blank lines pile up.")
+        }
+        Picker("Quotes", selection: $cleanups.quotes) {
+            Text("Leave as they are").tag(Cleanups.Quotes.keep)
+            Text("Make straight  \" '").tag(Cleanups.Quotes.straight)
+            Text("Make curly  “ ” ‘ ’").tag(Cleanups.Quotes.curly)
+        }
+    }
+}
+
+/// One app's own clean-ups, when the usual ones don't suit it.
+struct AppCleanups: View {
+    @ObservedObject var rules: Rules
+    let id: String
+
+    var body: some View {
+        Form {
+            Picker("Tidy text for \(Rules.name(id))", selection: Binding(get: { rules.own[id] != nil }, set: { rules.own[id] = $0 ? rules.usual : nil })) {
+                Text("The usual way").tag(false)
+                Text("Its own way").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if rules.own[id] != nil {
+                Section { CleanupOptions(cleanups: Binding(get: { rules.own[id] ?? rules.usual }, set: { rules.own[id] = $0 })) }
+            }
+        }
+        .formStyle(.grouped).scrollDisabled(true)
+        .frame(width: 440, height: rules.own[id] == nil ? 84 : 300)
     }
 }
 

@@ -147,6 +147,47 @@ enum SelfTest {
             lkey(kVK_Escape, "\u{1b}"); check("escape closes the search", !l.isVisible && !l.model.searching && pb.string(forType: .string) == "other plum")
             hot(Key.simple); wait(0.1); check("and pasting works again after", usual == before2 + 1); l.usual = real
 
+            // Editing before pasting. The test has pasting turned off, so "paste" leaves the item on the clipboard.
+            let e = app.editor, formats = app.rules.map; app.rules.map = [:]      // whichever app is in front gets the words as they are
+            func ekey(_ c: Int, _ ch: String = "", _ f: NSEvent.ModifierFlags = []) {
+                e.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: e.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: UInt16(c))!); wait(0.05)
+            }
+            func edit(_ id: Int64) { hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.id == id }!; key(kVK_ANSI_E, "e", .command); wait(0.3) }
+            func type(_ t: String) { e.textView.insertText(t, replacementRange: NSRange(location: 0, length: (e.textView.string as NSString).length)) }
+            add(Clip(text: "- first\n- secnd", html: Data("<ul><li>first</li><li>secnd</li></ul>".utf8)), "com.apple.Notes", 0); let eid = h.latest!
+            copy("on the clipboard"); let working = NSWorkspace.shared.frontmostApplication?.processIdentifier; edit(eid)
+            check("command-E opens the item in the editor", !b.isVisible && e.isVisible && e.isKeyWindow && e.textView.string == "- first\n- secnd" && e.firstResponder === e.textView)
+            check("the app in front stays in front", NSWorkspace.shared.frontmostApplication?.processIdentifier == working && working != getpid()); shot(e.contentView!.superview!, "editor")
+            type("- first\n- second"); ekey(kVK_ANSI_Z, "z", .command); check("command-Z undoes", e.textView.string == "- first\n- secnd")
+            ekey(kVK_ANSI_Z, "z", [.command, .shift]); ekey(kVK_ANSI_S, "s", .command)
+            check("command-S saves the item and closes", !e.isVisible && h.clip(id: eid)?.text == "- first\n- second" && h.clip(id: eid)?.html == nil)
+            check("saving alone leaves the clipboard be", pb.string(forType: .string) == "on the clipboard")
+            edit(eid); type("- first\n- third"); ekey(kVK_Return, "\r", .command)
+            check("command-return saves and uses it straight away", !e.isVisible && h.clip(id: eid)?.text == "- first\n- third" && pb.string(forType: .string) == "- first\n- third")
+            edit(eid); type("- fourth"); ekey(kVK_ANSI_S, "s", .command); check("saving the item on the clipboard updates the clipboard", pb.string(forType: .string) == "- fourth")
+            edit(eid); type("thrown away"); ekey(kVK_Escape, "\u{1b}"); check("escape closes without saving", !e.isVisible && h.clip(id: eid)?.text == "- fourth")
+            edit(eid); type("  \n"); ekey(kVK_ANSI_S, "s", .command); check("a blank edit isn't saved", e.isVisible && h.clip(id: eid)?.text == "- fourth"); ekey(kVK_ANSI_W, "w", .command)
+            for (kind, n) in [(Clip.Kind.files, "files"), (.image, "pictures")] {
+                edit(h.recent(99).first { $0.kind == kind }!.id); check("no editor for \(n)", !e.isVisible && b.isVisible); b.hide()
+            }
+            h.delete(eid); for t in ["on the clipboard"] { if let c = h.recent(9).first(where: { $0.text == t }) { h.delete(c.id) } }
+
+            // Tidying, with the settings as they come. The item is chosen from the cards, as a paste would be.
+            let wasUsual = app.rules.usual, own = app.rules.own; app.rules.usual = .standard; app.rules.own = [:]
+            let messy = "Read\u{A0}this:\u{200B} https://www.example.com/a?utm_source=chat&id=7"
+            add(Clip(text: messy), "com.anthropic.claudefordesktop", 0); let mid = h.latest!, held = h.count
+            func choose(_ id: Int64, _ f: NSEvent.ModifierFlags = []) { hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.id == id }!; key(kVK_Return, "\r", f); wait(0.2) }
+            choose(mid); check("tidied on its way out", pb.string(forType: .string) == "Read this: https://www.example.com/a?id=7")
+            check("the history keeps what was copied", h.clip(id: mid)?.text == messy && h.count == held)
+            check("the menu says so", app.menu(options: false).items.contains { $0.title == "Clipboard tidied for pasting" })
+            choose(mid, .shift); check("plain paste is exact", pb.string(forType: .string) == messy)
+            if let id = app.watcher.front {
+                app.rules.own[id] = Cleanups(quotes: .curly); add(Clip(text: "say \"hi\"\u{A0}now"), "com.apple.Notes", 0); let q = h.latest!
+                choose(q); check("an app's own clean-ups replace the usual ones", pb.string(forType: .string) == "say “hi”\u{A0}now"); h.delete(q)
+            }
+            app.rules.usual = .none; app.rules.own = [:]; choose(mid); check("nothing tidied when all are off", pb.string(forType: .string) == messy)
+            app.rules.usual = wasUsual; app.rules.own = own; app.rules.map = formats; h.delete(mid)
+
             // Passwords
             func secret(_ t: String) { let i = NSPasteboardItem(); i.setString(t, forType: .string); i.setData(Data(), forType: .init("org.nspasteboard.ConcealedType")); pb.clearContents(); pb.writeObjects([i]); wait(0.6) }
             secret("pa55-one"); hot(); wait(0.3)
@@ -158,6 +199,93 @@ enum SelfTest {
             check("an older password can be chosen", pb.string(forType: .string) == "pa55-two"); app.pasted(after: 0); copy("newer"); wait(0.8); check("a newer copy survives the clean-up", pb.string(forType: .string) == "newer")
             secret("pa55-three"); pb.clearContents(); wait(0.6); check("cleared by its manager, gone here", !h.search("").contains { $0.secret })
             secret("pa55-four"); app.dropOldPasswords(olderThan: 0); check("unused passwords expire", !h.search("").contains { $0.secret } && pb.string(forType: .string) == nil)
+
+            // Pasting in order. No keys are really pressed: each press of ⌘V is counted instead.
+            var presses = 0; Keyboard.trusted = { true }; Keyboard.press = { presses += 1 }
+            func clip() -> String? { pb.string(forType: .string) }
+            func press() { hot(Key.simple); wait(0.5) }      // the shortcut steps aside for a moment after each paste
+            Held.modifiers = { [] }; copy("copied before"); app.toggleStack()
+            check("starting it waits for copies", app.stack.active && app.stack.ids.isEmpty)
+            press(); check("with nothing waiting, pasting is as usual", presses == 1 && clip() == "copied before" && app.stack.active)
+            copy("in order 1"); copy("in order 2"); copy("in order 3")
+            check("copies wait their turn, and the menu says so", app.stack.ids.count == 3 && app.menu(options: false).items.contains { $0.title == "Paste Copies in Order (3 waiting)" && $0.state == .on })
+            press(); check("the first press pastes the oldest", presses == 2 && clip() == "in order 1" && app.stack.ids.count == 2)
+            press(); check("the next press pastes the next", presses == 3 && clip() == "in order 2" && app.stack.ids.count == 1)
+            copy("in order 4"); Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35)
+            check("holding shows only what is left, in order", l.isVisible && l.model.clips.map(\.text) == ["in order 3", "in order 4"] && l.model.selected == 0); shot(l.contentView!, "stack")
+            Held.modifiers = { [] }; wait(0.5); press()
+            check("the last one ends it", presses == 5 && clip() == "in order 4" && !app.stack.active)
+            press(); check("then pasting is back to normal", presses == 6 && clip() == "in order 4")
+            app.toggleStack(); copy("in order 5"); Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35)
+            Held.escape = { true }; wait(0.1); Held.escape = { false }; Held.modifiers = { [] }; wait(0.3)
+            check("escape stops it and pastes nothing", !app.stack.active && !l.isVisible && presses == 6 && clip() == "in order 5")
+            app.toggleStack(); secret("pa55-stack"); copy("after the password"); press()
+            check("a password waits its turn too", presses == 7 && clip() == "pa55-stack" && app.stack.ids.count == 1)
+            wait(1.0); check("and still lasts for one paste only", !h.search("").contains { $0.secret } && clip() == nil)
+            press(); check("the rest follows it", presses == 8 && clip() == "after the password" && !app.stack.active)
+
+            // Several cards as one block.
+            copy("- one\n- two"); copy("1. three\n2. four"); secret("pa55-merge"); let before3 = h.count
+            func at(_ t: String) { m.selected = m.clips.firstIndex { $0.secret ? t.isEmpty : $0.text == t }!; key(kVK_ANSI_S, "s", .option) }
+            hot(); wait(0.3); at(""); check("a password can't be picked", m.marked.isEmpty)
+            at("- one\n- two"); at("1. three\n2. four"); check("option-S picks cards, in order", m.marked.count == 2 && m.clips.first { $0.id == m.marked[0] }?.text == "- one\n- two"); wait(0.2); shot(b.contentView!, "picked")
+            key(kVK_Escape); check("escape drops the picks first", b.isVisible && m.marked.isEmpty)
+            at("- one\n- two"); at("1. three\n2. four"); key(kVK_Return, "\r")
+            check("return gives them as one block", !b.isVisible && clip() == "- one\n- two\n1. three\n2. four" && h.count == before3 + 1 && h.clip(at: 0)?.text == clip())
+            hot(); wait(0.3); at("1. three\n2. four"); at("- one\n- two"); key(kVK_Return, "\r", .command)
+            check("command-return lines them up instead", !b.isVisible && app.stack.active && app.stack.ids.count == 2 && presses == 8)
+            press(); let turn = clip(); press(); check("and they paste one at a time, in the order picked", presses == 10 && turn == "1. three\n2. four" && clip() == "- one\n- two" && !app.stack.active)
+            Keyboard.trusted = { AXIsProcessTrusted() }
+            for c in h.search("") where c.secret { h.delete(c.id) }
+            for c in h.recent(99) where c.text.hasPrefix("in order") || c.text.hasPrefix("- one") || c.text.hasPrefix("1. three") || ["copied before", "after the password"].contains(c.text) { h.delete(c.id) }
+            // The words in pictures
+            func picture(_ words: String) -> Data {
+                let i = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in
+                    NSColor.white.setFill(); r.fill()
+                    (words as NSString).draw(at: NSPoint(x: 40, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]); return true
+                }
+                return NSBitmapImageRep(data: i.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+            }
+            func copyPicture(_ p: Data) -> Int64 { let i = NSPasteboardItem(); i.setData(p, forType: .png); pb.clearContents(); pb.writeObjects([i]); wait(0.6); return h.latest! }
+            func read(_ id: Int64) -> String? { for _ in 0..<24 where h.clip(id: id)?.words == nil { wait(0.25) }; return h.clip(id: id)?.words }
+            let png = picture("Marmalade recipe 7731"), shotID = copyPicture(png), pictures = h.count
+            check("a copied picture is kept", h.clip(id: shotID)?.kind == .image)
+            check("its text is read in the background", read(shotID) == "Marmalade recipe 7731")
+            check("a picture without text is settled too", read(m.history.search("Picture 640").first?.id ?? 0) == "")
+            hot(); wait(0.3); m.query = "marmalade 7731"; wait(0.2)
+            check("cards find the picture by its words", m.clips.map(\.id) == [shotID]); shot(b.contentView!, "picture-text-cards")
+            key(kVK_Return, "\r", .shift); check("shift-return gives its text, not the picture", !b.isVisible && pb.string(forType: .string) == "Marmalade recipe 7731" && pb.data(forType: .png) == nil)
+            wait(0.5); check("which adds nothing to the history", h.count == pictures)
+            hot(); wait(0.3); m.query = "marmalade"; key(kVK_Return, "\r"); check("return still gives the picture", !b.isVisible && pb.data(forType: .png) == png)
+            l.model.open(at: nil); l.model.query = "recipe"
+            check("the list finds it too, and names it", l.model.clips.map(\.id) == [shotID] && l.model.clips[0].firstLine(90) == "Picture: Marmalade recipe 7731")
+            l.model.searching = true; offscreen(AnyView(SimpleView(model: l.model) { _ in }), NSSize(width: 420, height: 2 * SimpleView.row + 16 + SimpleView.field), "picture-text-list"); l.model.searching = false; l.model.query = ""
+            check("the menu names it", app.menu(options: false).items.contains { $0.title.hasPrefix("Picture: Marmalade") })
+            d.set(false, forKey: Key.pictureText); let quiet = copyPicture(picture("Quiet gooseberry")); wait(1.5)
+            check("turned off, pictures aren't read", h.clip(id: quiet)?.words == nil && h.search("gooseberry").isEmpty)
+            d.removeObject(forKey: Key.pictureText); check("turned on again, it catches up", read(quiet) == "Quiet gooseberry" && h.search("gooseberry").first?.id == quiet)
+            h.delete(quiet); h.delete(shotID)
+            // Snippets. The window brings this app forward, so these come after everything that needs another app in front.
+            let s = app.snippets
+            hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.text.hasPrefix("Launch plan") }!; let plan = m.clip!.id
+            key(kVK_ANSI_S, "s", .command); wait(0.4)
+            check("command-S opens the snippet window for that card", !b.isVisible && s.isOpen && s.draft?.clip?.id == plan && s.draft?.text.hasPrefix("Launch plan") == true)
+            check("a copy can be saved as it is", s.draft?.canSave == true)
+            s.draft?.name = "Kickoff"; wait(0.3); shot(NSApp.windows.first { $0.title == "Save as Snippet" }!.contentView!, "snippet")
+            s.save(); check("saving names and pins it", !s.isOpen && h.clip(id: plan)?.name == "Kickoff" && h.clip(id: plan)?.pinned == true)
+            m.open(); check("its card is in front, under its name", m.clips[0].id == plan && m.clips[0].name == "Kickoff" && m.clips[0].title == "Kickoff")
+            m.query = "kick"; check("cards find it by name", m.clips.map(\.id) == [plan]); m.query = ""
+            l.model.open(at: nil); l.model.query = "kick"; check("the list finds it by name", l.model.clips.map(\.id) == [plan]); l.model.query = ""
+            hot(); wait(0.3); key(kVK_ANSI_N, "n", .command); wait(0.4)
+            check("command-N starts a new one", !b.isVisible && s.isOpen && s.draft?.clip == nil && s.draft?.canSave == false)
+            s.draft?.name = "Thanks"; check("a new one needs text", s.draft?.canSave == false)
+            s.draft?.text = "Thank you!\n\n- First point\n- Second point"; s.save()
+            let made = h.search("thanks").first
+            check("a snippet made from nothing is kept, pinned", !s.isOpen && made?.name == "Thanks" && made?.pinned == true && made?.text.hasPrefix("Thank you!") == true)
+            s.open(made?.id); s.draft?.name = "Thank-you note"; s.draft?.text = "Thank you so much!"; s.save()
+            check("editing changes its name and words", h.clip(id: made!.id)?.name == "Thank-you note" && h.clip(id: made!.id)?.text == "Thank you so much!" && h.search("thanks").isEmpty)
+            b.choose?(made!.id, .normal); check("choosing a snippet puts it on the clipboard", pb.string(forType: .string) == "Thank you so much!")
+            check("the menu shows the name and can start one", app.menu(options: false).items.contains { $0.title == "Thank-you note" } && app.menu(options: false).items.contains { $0.title == "New Snippet…" })
 
             for t in ["findable pear", "other plum", "untouched", "list a", "list b", "ordinary", "newer", "fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.recent(99).first(where: { $0.text == t }) { h.delete(c.id) } }
             h.pin(h.recent(99).first { $0.text.hasPrefix("The meeting") }!.id, true)
@@ -176,6 +304,8 @@ enum SelfTest {
             check("every control in settings has a name for VoiceOver\(drawn.unnamed.isEmpty ? "" : ": " + drawn.unnamed.joined(separator: ", "))", drawn.unnamed.isEmpty)
             check("settings has its five panes", panes.map(\.0) == ["General", "Formatting", "Shortcuts", "History", "Privacy"])
             check("each pane is one width, and fits a small screen", panes.allSatisfy { $0.1.width == panes[0].1.width && $0.1.height > 150 && $0.1.height <= 700 })
+            let word = app.rules.installed.first ?? "com.apple.Notes", had = app.rules.own[word]; app.rules.own[word] = Cleanups(trackers: true, invisibles: true, quotes: .curly)
+            offscreen(AnyView(AppCleanups(rules: app.rules, id: word)), NSSize(width: 440, height: 300), "cleanups"); app.rules.own[word] = had
             print("finished"); fflush(stdout); pb.releaseGlobally(); NSApp.terminate(nil)
         }
     }

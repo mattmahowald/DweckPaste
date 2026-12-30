@@ -177,6 +177,7 @@ struct HistoryPane: View {
     @AppStorage(Key.keep) private var keep = 0
     @State private var pending: Int?
     @AppStorage(Key.moveUsed) private var moveUsed = false
+    @AppStorage(Key.pictureText) private var pictureText = true
     @AppStorage(Key.ignoreLarge) private var ignoreLarge = true
     @AppStorage(Key.allowBlank) private var allowBlank = false
     @AppStorage(Key.askClear) private var askClear = true
@@ -196,6 +197,10 @@ struct HistoryPane: View {
                     Text(used)
                 }
                 Toggle("Pictures and files", isOn: $media)
+                Toggle(isOn: $pictureText) {
+                    Text("Find pictures by the words in them")
+                    Text("Reads the text in copied pictures so search can find it. This happens on your Mac and nothing is sent anywhere.")
+                }
                 Toggle(isOn: $ignoreLarge) {
                     Text("Ignore very large copies")
                     Text("Text over 50,000 characters, or pictures over 20 MB.")

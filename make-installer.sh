@@ -1,8 +1,14 @@
 #!/bin/zsh
-# Makes DweckPaste.dmg, for Apple silicon and Intel Macs. Needs only Apple's Command Line Tools.
+# Makes DweckPaste.dmg, for Apple silicon and Intel Macs, signed and notarized so it opens without a warning.
+# DEVELOPING.md says how to set up the certificate and the notary login it needs.
 set -e
 cd "${0:a:h}"
+source ./signing.sh
 name=DweckPaste
+# Check both before the slow part.
+cert=$(developer_id)
+[[ -n $cert ]] || { echo "No Developer ID Application certificate for team $team in the keychain. See DEVELOPING.md."; exit 1; }
+xcrun notarytool history $notary_login > /dev/null || { echo "The notary login \"$notary_profile\" didn't work. See DEVELOPING.md."; exit 1; }
 work=$(mktemp -d)
 mount=""
 cleanup() { [[ -n $mount ]] && hdiutil detach "$mount" -quiet -force || true; rm -rf "$work"; }
@@ -16,7 +22,6 @@ disk() {
 }
 
 ./build.sh universal "$work/disk"
-cp installer/how-to-open.txt "$work/disk/If macOS blocks DweckPaste.txt"
 ln -s /Applications "$work/disk/Applications"
 mkdir "$work/disk/.background"
 swift installer/background.swift "$work/disk/.background/background.png"
@@ -31,5 +36,12 @@ fi
 sync
 disk detach "$mount"; mount=""
 disk convert "$work/rw.dmg" -ov -format UDZO -imagekey zlib-level=9 -o "$work/$name.dmg"
+
+codesign --sign "$cert" --timestamp "$work/$name.dmg"
+echo "Sending to Apple's notary service. This usually takes a few minutes."
+xcrun notarytool submit "$work/$name.dmg" $notary_login --wait
+# Fails if Apple turned it down. "xcrun notarytool log <id> --keychain-profile DweckPaste" says why.
+xcrun stapler staple "$work/$name.dmg"
+spctl --assess --type open --context context:primary-signature --verbose "$work/$name.dmg"
 mv -f "$work/$name.dmg" $name.dmg
 echo "Made $PWD/$name.dmg ($(du -h $name.dmg | cut -f1 | tr -d ' '))"

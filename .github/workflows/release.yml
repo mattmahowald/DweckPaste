@@ -1,0 +1,48 @@
+# Pushing a tag like v0.2.0 publishes that version. DEVELOPING.md lists the secrets this needs.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A tag on an unmerged branch would otherwise be signed and sent to everyone.
+      - name: Check the tag is on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME isn't on main, so it wasn't released."
+            exit 1
+          }
+
+      - name: Run the checks
+        run: swift run PasteCheck
+
+      # After the checks, so nothing that fails them gets near the credentials.
+      - name: Set up signing
+        run: .github/signing-keychain.sh "$RUNNER_TEMP/signing.keychain-db"
+        env:
+          CERTIFICATE_P12: ${{ secrets.CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+
+      - name: Build, sign, notarize and staple the DMG
+        run: DWECK_VERSION="$GITHUB_REF_NAME" NOTARY_KEYCHAIN="$RUNNER_TEMP/signing.keychain-db" ./make-installer.sh
+
+      - name: Publish the release
+        run: gh release create "$GITHUB_REF_NAME" DweckPaste.dmg --verify-tag --title "DweckPaste ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
