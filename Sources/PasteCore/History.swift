@@ -156,6 +156,14 @@ public final class History {
         store.run("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
     }
 
+    /// Replaces a text item's words with an edited version. The formatting it was copied with no longer matches, so it goes.
+    @discardableResult
+    public func setText(_ id: Int64, _ text: String) -> Bool {
+        guard id > 0, !text.isEmpty, let c = clip(id: id), c.kind == .text else { return false }
+        if c.text == text { return true }
+        return store.run("UPDATE clips SET text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL WHERE id = ?", [text, id])
+    }
+
     /// The text read from a picture. Empty means it was looked at and has none, so it isn't read again.
     public func setWords(_ id: Int64, _ words: String) { store.run("UPDATE clips SET words = ? WHERE id = ? AND kind = 1", [words, id]) }
     /// Pictures nobody has read yet, newest first.
@@ -316,10 +324,6 @@ public final class History {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         store.run("UPDATE clips SET name = ? WHERE id = ?", [n.isEmpty ? nil : n, id])
         if !n.isEmpty, store.number("SELECT count(*) FROM clips WHERE id = ? AND pin IS NULL", [id]) == 1 { pin(id, true) }
-    }
-    /// Rewords a text copy. Formatting and a link's preview described the old words, so they go.
-    public func setText(_ id: Int64, _ text: String) {
-        store.run("UPDATE clips SET text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL WHERE id = ? AND kind = 0", [text, id])
     }
     /// A snippet typed in rather than copied. Returns its id, or nil when it couldn't be stored.
     @discardableResult

@@ -94,7 +94,7 @@ struct BarView: View {
                 Spacer()
                 let paste = Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"
                 if model.marked.isEmpty {
-                    HStack(spacing: 14) { hint("↩", paste); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘S", "Snippet"); hint("⌥S", "Select several") }
+                    HStack(spacing: 14) { hint("↩", paste); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘E", "Edit"); hint("⌘S", "Snippet"); hint("⌥S", "Select several") }
                 } else {
                     HStack(spacing: 14) { hint("↩", "\(paste) \(model.marked.count) together"); hint("⌘↩", "Paste one at a time"); hint("⌥S", "Select"); hint("Esc", "Clear") }
                 }
@@ -133,6 +133,7 @@ struct BarView: View {
                                 if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
                                 else if c.hasWords { Button("Paste Its Text") { act(c, .use(.plain)) } }
                                 Button("Copy") { act(c, .use(.copy)) }
+                                if c.editable { Button("Edit…") { act(c, .edit) } }
                                 if c.kind == .text, !c.secret { Button(model.marked.contains(c.id) ? "Deselect" : "Select to Paste Together") { act(c, .mark) } }
                                 Divider()
                                 if !c.secret {

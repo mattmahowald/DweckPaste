@@ -84,6 +84,7 @@ final class Bar: NSPanel {
     /// Several cards to paste one after another.
     var queue: (([Int64]) -> Void)?
     var settings: (() -> Void)?
+    var edit: ((Int64) -> Void)?
     /// Opens the snippet window for one item, or for a new snippet when there is none.
     var snippet: ((Int64?) -> Void)?
     private lazy var preview = Preview(model)
@@ -190,7 +191,13 @@ final class Bar: NSPanel {
     }
     private func mark(_ c: Clip) { if !model.mark(c) { NSSound.beep() }; changed() }
 
-    enum Action { case use(Use), pin, preview, delete, more, mark, snippet, newSnippet }
+    /// Text can be changed before it is pasted. Pictures, files and passwords can't.
+    private func edit(_ c: Clip) {
+        guard c.editable else { NSSound.beep(); return }
+        hide(); edit?(c.id)
+    }
+
+    enum Action { case use(Use), pin, preview, delete, more, edit, mark, snippet, newSnippet }
     private func act(_ c: Clip, _ a: Action) {
         if case .more = a { model.more(); return }
         if case .newSnippet = a { hide(); snippet?(nil); return }
@@ -201,6 +208,7 @@ final class Bar: NSPanel {
         case .pin: model.pin(c); changed()
         case .preview: model.previewing = true; changed()
         case .delete: model.delete(c.id); changed()
+        case .edit: edit(c)
         case .mark: mark(c)
         case .snippet: hide(); snippet?(c.id)
         case .more, .newSnippet: break
@@ -240,6 +248,7 @@ final class Bar: NSPanel {
             if letter == "p", mods == .option || mods == .command, let c = model.clip { model.pin(c); changed(); return true }
             if letter == "s", mods == .option, let c = model.clip { mark(c); return true }
             if letter == "c", mods == .command, (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0 { pick(.copy); return true }
+            if letter == "e", mods == .command, let c = model.clip { edit(c); return true }
             if letter == ",", mods == .command { hide(); settings?(); return true }
             if letter == "s", mods == .command { if let c = model.clip, !c.secret { hide(); snippet?(c.id) } else { NSSound.beep() }; return true }
             if letter == "n", mods == .command { hide(); snippet?(nil); return true }
