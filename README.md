@@ -123,6 +123,8 @@ Press **⇧⌘V** to open them. They show text, links with their title and pictu
 
 You can pick several pictures or mix pictures, files and text. Text alone becomes one block with each copy on a new line. When you include pictures or files, DweckPaste puts the individual items on the clipboard together. If an app accepts only one item or one kind of content, use **⌘Return** and then **⌘V** for each card.
 
+**Photos.** Photos copied together stay together on one card. Scroll over it, or select it and press **↑** or **↓**, to flip through them. Pasting the card pastes them all. To use them separately, right-click the card and choose **Expand into Cards**. Picture files copied together in Finder work the same way. DweckPaste reads those files to show them, so macOS may ask you to allow access to their folder.
+
 | With cards picked | |
 |---|---|
 | **Return** | Paste the picks together |

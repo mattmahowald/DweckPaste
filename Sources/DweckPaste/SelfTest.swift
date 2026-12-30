@@ -67,6 +67,12 @@ enum SelfTest {
             }
 
             // These checks run before opening a panel, including in the release workflow.
+            var sw = StackWheel()
+            func turn(_ dy: CGFloat, _ t: Double, _ s: Int64? = 7, precise: Bool = false, momentum: Bool = false, can: Bool = true) -> StackWheel.Turn { sw.turn(dy, precise: precise, momentum: momentum, at: t, stack: s) { _ in can } }
+            check("each wheel notch flips one photo", turn(-1, 1) == .flip(7, 1) && turn(-1, 1.1) == .flip(7, 1) && turn(1, 1.2) == .flip(7, -1))
+            check("a swipe flips after a distance, and its glide doesn't", turn(-25, 3, precise: true) == .hold && turn(-25, 3.05, precise: true) == .flip(7, 1) && turn(-90, 3.1, precise: true, momentum: true) == .hold)
+            check("a row already moving passes over a stack", turn(-1, 5, nil) == .row && turn(-1, 5.1) == .row)
+            check("at the last photo, a new movement goes to the row", turn(-1, 7, can: false) == .row)
             let mine = Shortcut.saved(Key.simple)
             Keyboard.trusted = { false }
             Shortcut.save(.paste, Key.simple); app.retryShortcuts()
@@ -444,6 +450,38 @@ enum SelfTest {
             check("turned off, pictures aren't read", h.clip(id: quiet)?.words == nil && h.search("gooseberry").isEmpty)
             d.removeObject(forKey: Key.pictureText); check("turned on again, it catches up", read(quiet) == "Quiet gooseberry" && h.search("gooseberry").first?.id == quiet)
             h.delete(quiet); h.delete(shotID)
+            // Stacks of photos
+            func copyStack(_ p: [Data]) -> Int64 { pb.clearContents(); pb.writeObjects(p.map { let i = NSPasteboardItem(); i.setData($0, forType: .png); return i }); wait(0.6); return h.latest! }
+            let trio = [picture("First plum"), picture("Second fig"), picture("Third pear")], pile = copyStack(trio), beforePile = h.count
+            check("a stack is found by words in any photo", read(pile) == "First plum\nSecond fig\nThird pear")
+            hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.id == pile }!; wait(0.2); shot(face(b), "photo-stack")
+            func showing() -> Int { m.clips.first { $0.id == pile }.map(m.page) ?? -1 }
+            func wheel(_ lines: Int32) { b.sendEvent(NSEvent(cgEvent: CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!)!); wait(0.05) }
+            m.hovered = m.clip; wait(0.4); wheel(-1); check("the wheel over a stack flips it", showing() == 1)
+            wheel(-1); wheel(-1); check("and stops at the last photo", showing() == 2); shot(face(b), "photo-stack-last")
+            key(kVK_UpArrow); check("the up arrow goes back", showing() == 1 && m.clip?.id == pile)
+            key(kVK_Space, " "); wait(0.2); check("preview keeps the photo", m.previewing && showing() == 1); key(kVK_Escape)
+            key(kVK_Return, "\r"); check("return pastes the whole stack", !b.isVisible && pb.pasteboardItems?.compactMap { $0.data(forType: .png) } == trio)
+            hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.id == pile }!; check("reopening starts at the first photo", showing() == 0)
+            let split = m.separate(m.clip!); app.bar.separated?(); wait(0.2); shot(face(b), "photo-stack-expanded")
+            check("expanding shows a card for each, the first selected", split && h.count == beforePile + 2 && m.clips[m.selected...].prefix(3).allSatisfy { $0.pictures == 1 && $0.kind == .image } && h.clip(id: m.clip!.id)?.image == trio[0])
+            check("each new card is read", read(m.clips[m.selected + 2].id) == "Third pear"); b.hide()
+            for p in trio { if let c = h.search("", limit: 99, pinsFirst: false).first(where: { h.picture($0.id) == p }) { h.delete(c.id) } }
+
+            // Photo files, read from disk only for a stack that is showing
+            let album = FileManager.default.temporaryDirectory.appendingPathComponent("dweck-photos-\(getpid())")
+            try? FileManager.default.createDirectory(at: album, withIntermediateDirectories: true)
+            let shotFiles = trio.prefix(2).enumerated().map { i, d in let u = album.appendingPathComponent("\(i).png"); try? d.write(to: u); return u }
+            var loaded: [Bool] = []
+            Task { @MainActor in for u in shotFiles + [album.appendingPathComponent("gone.png")] { loaded.append(await PhotoFiles.shared.image(u, size: 480) != nil) } }
+            wait(0.6); check("photo files show their picture, and a missing one doesn't", loaded == [true, true, false])
+            pb.clearContents(); pb.writeObjects(shotFiles.map { $0 as NSURL }); wait(0.6); let filed = h.latest!
+            hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.id == filed }!; key(kVK_DownArrow); wait(0.4); shot(face(b), "photo-files")
+            check("copied photo files flip too", m.clip?.isStack == true && m.page(m.clip!) == 1)
+            if m.separate(m.clip!) { check("and expand to a file each", m.clip?.files == [shotFiles[0]]) } else { check("and expand to a file each", false) }
+            b.hide(); for c in h.search("", limit: 99, pinsFirst: false) where c.kind == .files && c.files.first?.path.contains("dweck-photos-") == true { h.delete(c.id) }
+            try? FileManager.default.removeItem(at: album)
+
             // Snippets. The window brings this app forward, so these come after everything that needs another app in front.
             let s = app.snippets
             hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.text.hasPrefix("Launch plan") }!; let plan = m.clip!.id

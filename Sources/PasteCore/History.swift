@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import ImageIO
 import SQLite3
+import UniformTypeIdentifiers
 
 /// One remembered copy. Formatting is kept so an old copy still pastes well.
 public struct Clip {
@@ -16,6 +17,8 @@ public struct Clip {
     public var pinned = false
     public var name: String?        // a snippet's name: a pinned copy that was given one
     public var image: Data?         // the picture itself, only when fetched by id
+    public var more: [Data] = []    // the rest of a stack of pictures, only when fetched by id
+    public var pictures = 1         // how many pictures a picture card holds
     public var page: String?        // a link's page title; empty when it has none, nil when not looked up
     public var words: String?       // the text in a picture; empty when it has none, nil when not read yet
     var sensitive = false           // keep recognized passwords verbatim even when saved by explicit opt-in
@@ -31,6 +34,29 @@ public struct Clip {
         self.init(text: "Picture \(w) × \(h)")
         kind = .image; self.image = image
     }
+    /// Pictures copied together. Anything that isn't a picture is left out; nil when none is.
+    public init?(images: [Data]) {
+        let good = images.filter { Clip(image: $0) != nil }
+        guard let first = good.first, let c = Clip(image: first) else { return nil }
+        self = c
+        guard good.count > 1 else { return }
+        text = "\(good.count) pictures"; length = text.unicodeScalars.count
+        more = Array(good.dropFirst()); pictures = good.count
+    }
+    /// Every picture of this copy, in the order they were copied. Empty until fetched by id.
+    public var images: [Data] { image.map { [$0] + more } ?? [] }
+    /// How many photos a card can be flipped through: pictures copied together, or several picture files.
+    public var photos: Int {
+        switch kind {
+        case .text: return 1
+        case .image: return pictures
+        case .files:
+            let f = files
+            return f.count > 1 && f.allSatisfy { !$0.hasDirectoryPath && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true } ? f.count : 1
+        }
+    }
+    public var isStack: Bool { photos > 1 }
+
     /// Files, remembered by where they are. Folders keep a trailing slash.
     public init(files: [URL]) {
         self.init(text: files.map { $0.path + ($0.hasDirectoryPath && $0.path != "/" ? "/" : "") }.joined(separator: "\n"))
@@ -48,7 +74,7 @@ public struct Clip {
         if secret { return "Password" }
         if kind == .files, let f = files.first { let n = files.count; return f.lastPathComponent + (n > 1 ? " and \(n - 1) more" : "") }
         // A picture is easier to tell apart by what it says than by its size.
-        if kind == .image, let w = words?.split(whereSeparator: \.isNewline).first { return Clip(text: "Picture: " + w).firstLine(max) }
+        if kind == .image, let w = words?.split(whereSeparator: \.isNewline).first { return Clip(text: (pictures > 1 ? text : "Picture") + ": " + w).firstLine(max) }
         let line = text.drop(while: \.isWhitespace).prefix(while: { !$0.isNewline })
         if line.isEmpty { return "(blank)" }
         let p = line.prefix(max)
@@ -148,9 +174,10 @@ public final class History: ObservableObject {
         }
     }
 
-    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page, name, words, files, sensitive"
+    private static let extras = "(SELECT count(*) FROM pictures WHERE clip = clips.id)"
+    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page, name, words, files, sensitive, \(extras)"
     /// For lists: no formatting, and only the start of long texts.
-    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page, name, substr(words, 1, 1500), files, sensitive"
+    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page, name, substr(words, 1, 1500), files, sensitive, \(extras)"
     private static func clip(_ s: OpaquePointer) -> Clip {
         func open(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data } }
         var c = Clip(text: Store.text(s, 1), html: open(Store.data(s, 2)), rtf: open(Store.data(s, 3)))
@@ -158,6 +185,7 @@ public final class History: ObservableObject {
         c.kind = .init(rawValue: Int(sqlite3_column_int64(s, 5))) ?? .text
         if let files = Store.data(s, 12) { c.fileURLs = try? PropertyListDecoder().decode([URL].self, from: files) }
         c.sensitive = sqlite3_column_int(s, 13) != 0
+        c.pictures = Int(sqlite3_column_int64(s, 14)) + 1
         c.app = sqlite3_column_type(s, 6) == SQLITE_NULL ? nil : Store.text(s, 6)
         c.pinned = sqlite3_column_type(s, 7) != SQLITE_NULL
         c.length = Int(sqlite3_column_int64(s, 8))
@@ -185,7 +213,16 @@ public final class History: ObservableObject {
         if id < 0 { return secrets.first { $0.id == id } }
         var c = list("SELECT \(Self.columns) FROM clips WHERE id = ?", [id]).first
         if c?.kind == .image { store.run("SELECT data FROM clips WHERE id = ?", [id]) { c?.image = Store.data($0, 0) } }
+        if let n = c?.pictures, n > 1 { c?.more = extra(id) }
         return c
+    }
+    private func extra(_ id: Int64) -> [Data] { var o: [Data] = []; store.run("SELECT data FROM pictures WHERE clip = ? ORDER BY n", [id]) { o.append(Store.data($0, 0) ?? Data()) }; return o }
+    /// One full-size picture of a stack, so looking at it doesn't load the others.
+    public func picture(_ id: Int64, _ n: Int = 0) -> Data? {
+        var d: Data?
+        if n == 0 { store.run("SELECT data FROM clips WHERE id = ?", [id]) { d = Store.data($0, 0) } }
+        else { store.run("SELECT data FROM pictures WHERE clip = ? AND n = ?", [id, n]) { d = Store.data($0, 0) } }
+        return d
     }
     /// What was found at a link: its title and a small picture.
     @discardableResult
@@ -235,8 +272,13 @@ public final class History: ObservableObject {
     }
     private func masked(_ c: Clip) -> Clip { var c = c; c.text = ""; c.length = 0; return c }
 
-    /// A small version of a picture.
-    public func thumb(_ id: Int64) -> Data? { var d: Data?; store.run("SELECT thumb FROM clips WHERE id = ?", [id]) { d = Store.data($0, 0) }; return d }
+    /// A small version of a picture, or of the one at `n` in a stack.
+    public func thumb(_ id: Int64, _ n: Int = 0) -> Data? {
+        var d: Data?
+        if n > 0 { store.run("SELECT thumb FROM pictures WHERE clip = ? AND n = ?", [id, n]) { d = Store.data($0, 0) }; return d }
+        store.run("SELECT thumb FROM clips WHERE id = ?", [id]) { d = Store.data($0, 0) }
+        return d
+    }
 
     /// Pinned copies, then the newest, that contain every word of `query`, in their text, page title or picture. Formatting is left out.
     public func search(_ query: String, limit: Int = 200, pinsFirst: Bool = true) -> [Clip] {
@@ -245,7 +287,7 @@ public final class History: ObservableObject {
         }
         let test = words.map { _ in " AND (text LIKE ? ESCAPE '\\' OR page LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\' OR words LIKE ? ESCAPE '\\')" }.joined(), args = words.flatMap { [$0, $0, $0, $0] }
         // Passwords go where their time puts them. Searching never looks inside them.
-        let pins = pinsFirst ? list("SELECT \(Self.brief) FROM clips WHERE pin IS NOT NULL\(test) ORDER BY pin LIMIT ?", args + [limit]) : []
+        let pins = pinsFirst ? list("SELECT \(Self.brief) FROM clips WHERE pin IS NOT NULL\(test) ORDER BY pin, ord DESC LIMIT ?", args + [limit]) : []
         let n = limit - pins.count
         guard n > 0 else { return pins }
         let filter = pinsFirst ? "pin IS NULL" : "1"
@@ -287,12 +329,18 @@ public final class History: ObservableObject {
             let files = items.compactMap { $0.string(forType: .fileURL).flatMap(URL.init(string:)).flatMap { ($0 as NSURL).filePathURL } }
             if !files.isEmpty { return keep(Clip(files: files)) }
         }
-        for item in items {
+        func picture(_ item: NSPasteboardItem) -> Data? {
             let words = item.string(forType: .string) ?? ""
             // Browsers add the address to a copied picture. Word and Excel add a picture to copied text, which stays text.
-            if options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil, let png = Self.png(item) {
+            guard options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil else { return nil }
+            return autoreleasepool { Self.png(item) }
+        }
+        for (i, item) in items.enumerated() {
+            if let png = picture(item) {
                 if options.ignoreLarge && png.count > 20_000_000 { continue }
-                if let c = Clip(image: png) { return keep(c) }
+                // Pictures copied together stay together, in one stack.
+                let rest = items[(i + 1)...].compactMap(picture).filter { !options.ignoreLarge || $0.count <= 20_000_000 }
+                if let c = Clip(images: [png] + rest) { return keep(c) }
             }
             guard let text = item.string(forType: .string) else { continue }
             if text.isEmpty || !options.allowBlank && text.allSatisfy(\.isWhitespace) { continue }
@@ -317,7 +365,11 @@ public final class History: ObservableObject {
     @discardableResult
     public func add(_ c: Clip) -> Bool {
         var same: Int64?
-        if let d = c.image { store.run("SELECT id FROM clips WHERE kind = 1 AND length(data) = ? AND data = ? LIMIT 1", [d.count, d]) { same = Store.id($0) } }
+        if let d = c.image {
+            var ids: [Int64] = []
+            store.run("SELECT id FROM clips WHERE kind = 1 AND length(data) = ? AND data = ? AND \(Self.extras) = ? ORDER BY ord DESC", [d.count, d, c.more.count]) { ids.append(Store.id($0)) }
+            same = c.more.isEmpty ? ids.first : ids.first { extra($0) == c.more }
+        }
         else {
             store.run("SELECT id FROM clips WHERE text = ? AND kind = ? AND name IS NULL AND files IS ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue, c.encodedFiles]) { same = Store.id($0) }
         }
@@ -327,25 +379,62 @@ public final class History: ObservableObject {
             latest = same
             return true
         }
-        guard insert(c, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date()) else { return false }
-        latest = store.insertedID
+        guard let id = insert(c, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date()) else { return false }
+        latest = id
         trim()
         return true
     }
 
     private func pack(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).compressed(using: .lzfse) as Data } }
-    private func insert(_ c: Clip, _ ord: String, _ date: Date?, snippet: String? = nil) -> Bool {
+    private func insert(_ c: Clip, _ ord: String, _ date: Date?, snippet: String? = nil) -> Int64? {
         let pin = snippet == nil ? "NULL" : Self.nextPin
+        guard c.more.isEmpty || store.exec("SAVEPOINT stack") else { return nil }
+        func undo() -> Int64? { if !c.more.isEmpty { store.exec("ROLLBACK TO stack"); store.exec("RELEASE stack") }; return nil }
         guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data, files, sensitive, name, pin) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \(pin))",
-                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image, c.encodedFiles, c.sensitive ? 1 : 0, snippet]) else { return false }
+                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image, c.encodedFiles, c.sensitive ? 1 : 0, snippet]) else { return undo() }
+        let id = store.insertedID
+        for (i, d) in c.more.enumerated() {
+            guard autoreleasepool(invoking: { store.run("INSERT INTO pictures(clip, n, data, thumb) VALUES (?, ?, ?, ?)", [id, i + 1, d, Self.small(d)]) }) else { return undo() }
+        }
+        guard c.more.isEmpty || store.exec("RELEASE stack") else { return undo() }
         count += 1
-        return true
+        return id
+    }
+
+    /// Turns a stack of photos into a card for each, in the stack's place and order. All or nothing.
+    /// Returns the new cards, first photo first, or nil when nothing changed.
+    public func separate(_ id: Int64) -> [Int64]? {
+        guard id > 0, let c = clip(id: id), c.isStack else { return nil }
+        let parts = c.kind == .files ? c.files.map { Clip(files: [$0]) } : c.images.compactMap(Clip.init(image:))
+        guard parts.count == c.photos else { return nil }
+        var ord: Int64 = 0, pin: Int64?
+        store.run("SELECT ord, pin FROM clips WHERE id = ?", [id]) { ord = Store.id($0); pin = c.pinned ? sqlite3_column_int64($0, 1) : nil }
+        let before = count, far: Int64 = 1 << 40, room = Int64(parts.count - 1)
+        guard store.exec("BEGIN IMMEDIATE") else { return nil }
+        func undo() -> [Int64]? { store.exec("ROLLBACK"); count = before; return nil }
+        // No two rows may share a place, even for a moment, so newer copies move well clear and then back to make room.
+        guard store.change("DELETE FROM clips WHERE id = ?", [id]),
+              store.run("UPDATE clips SET ord = ord + ? WHERE ord > ?", [far, ord]),
+              store.run("UPDATE clips SET ord = ord - ? WHERE ord > ?", [far - room, ord + far]) else { return undo() }
+        var ids: [Int64] = []
+        for (i, part) in parts.enumerated() {
+            var part = part; part.app = c.app; part.sensitive = c.sensitive
+            guard let new = insert(part, "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", c.date),
+                  store.change("UPDATE clips SET ord = ?, pin = ?, name = ? WHERE id = ?", [ord + room - Int64(i), pin, c.name.map { "\($0) \(i + 1)" }, new]) else { return undo() }
+            ids.append(new)
+        }
+        guard store.exec("COMMIT") else { return undo() }
+        recount()
+        if lastUsed == id { lastUsed = ids[0] }
+        if latest == id { latest = ids[0] }
+        removed?(id)
+        return ids
     }
     /// Adds older copies below everything already here, all or nothing.
     private func append(_ clips: [Clip]) -> Bool {
         let before = count
         guard store.exec("BEGIN IMMEDIATE") else { return false }
-        for c in clips where !insert(c, "(SELECT coalesce(min(ord), 1) - 1 FROM clips)", nil) { store.exec("ROLLBACK"); count = before; return false }
+        for c in clips where insert(c, "(SELECT coalesce(min(ord), 1) - 1 FROM clips)", nil) == nil { store.exec("ROLLBACK"); count = before; return false }
         guard store.exec("COMMIT") else { store.exec("ROLLBACK"); count = before; return false }
         return true
     }
@@ -386,8 +475,8 @@ public final class History: ObservableObject {
     @discardableResult
     public func addSnippet(name: String, text: String) -> Int64? {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty, !text.isEmpty, insert(Clip(text: text), "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date(), snippet: n) else { return nil }
-        latest = store.insertedID
+        guard !n.isEmpty, !text.isEmpty, let id = insert(Clip(text: text), "(SELECT coalesce(max(ord), 0) + 1 FROM clips)", Date(), snippet: n) else { return nil }
+        latest = id
         return latest
     }
 
