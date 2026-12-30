@@ -25,7 +25,7 @@ const show = (s, a, b) => { tl.set(s, { visibility: 'visible' }, a); if (b) tl.s
 const say = (s, t, o = {}) => tl.fromTo(s + ' .w', { y: 70, opacity: 0, filter: 'blur(14px)' }, { y: 0, opacity: 1, filter: 'blur(0px)', duration: .7, stagger: .07, ease: OUT, ...o }, t)
 const hush = (s, t) => tl.to(s + ' .w', { y: -50, opacity: 0, filter: 'blur(12px)', duration: .24, stagger: .02, ease: 'power2.in' }, t)
 const rise = (s, t, o = {}) => tl.fromTo(s, { y: 34, opacity: 0 }, { y: 0, opacity: 1, duration: .6, ease: OUT, ...o }, t)
-const press = (s, t, hold = .1) => { tl.to(s, { y: 11, boxShadow: '0 0 0 1.5px rgba(20,30,40,.12),0 1px 0 #D3D5D6,0 10px 18px -8px rgba(20,40,55,.35)', background: 'linear-gradient(#F4F7FE,#E3EBFC)', duration: .06, ease: 'power2.out' }, t); if (hold) tl.to(s, { y: 0, boxShadow: '0 0 0 1.5px rgba(20,30,40,.12),0 12px 0 #D3D5D6,0 34px 50px -12px rgba(20,40,55,.35)', background: 'linear-gradient(#FFFFFF,#F1F1EF)', duration: .22, ease: 'back.out(2)' }, t + hold) }
+const press = (s, t, hold = .1) => { tl.to(s, { y: 11, boxShadow: '0 0 0 1.5px rgba(20,30,40,.12),0 1px 0 #D3D5D6,0 10px 18px -8px rgba(20,40,55,.35)', background: 'linear-gradient(#F1F7F8,#D9E8EB)', duration: .06, ease: 'power2.out' }, t); if (hold) tl.to(s, { y: 0, boxShadow: '0 0 0 1.5px rgba(20,30,40,.12),0 12px 0 #D3D5D6,0 34px 50px -12px rgba(20,40,55,.35)', background: 'linear-gradient(#FFFFFF,#F1F1EF)', duration: .22, ease: 'back.out(2)' }, t + hold) }
 
 // ---- 1. You copied this (0–4) ----
 list('#chatlist', 'rich'); show('#s1', 0, 4.4)

@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><title>DweckPaste film</title>
 <style>
-:root{--teal:#1C5D6C;--ink:#17191C;--mute:#7C8087;--coral:#D9583B;--blue:#2F6FED;--paper:#F6F6F4}
+:root{--teal:#1C5D6C;--ink:#17191C;--mute:#7C8087;--coral:#D9583B;--pick:#24586A;--paper:#F6F6F4}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:#fff;overflow:hidden}
 body{font-family:"Inter";color:var(--ink);-webkit-font-smoothing:antialiased}
@@ -30,12 +30,12 @@ body{font-family:"Inter";color:var(--ink);-webkit-font-smoothing:antialiased}
 .li svg{width:30px;height:30px;margin-right:20px;stroke:#85888d;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .li .wht{position:absolute;inset:0;color:#fff;display:flex;align-items:center;padding:0 22px;opacity:0}.li .wht svg{stroke:#fff}
 .card{position:absolute;width:321px;height:318px;border-radius:24px;background:#fff;box-shadow:0 0 0 1.5px rgba(20,30,40,.10),0 16px 34px -18px rgba(20,40,55,.35);overflow:hidden}
-.card .ch{height:70px;padding:12px 18px;color:#fff;font-size:20px;font-weight:600;line-height:23px}
+.card .ch{background-image:linear-gradient(rgba(255,255,255,.17),transparent)!important;height:70px;padding:12px 18px;color:#fff;font-size:20px;font-weight:600;line-height:23px}
 .card .ch small{display:block;font-size:16.5px;font-weight:400;opacity:.92}
 .card .ch img{position:absolute;right:20px;top:14px;width:40px;height:40px;border-radius:10px}
 .card .cb{padding:16px 18px;font-size:19px;line-height:25px;color:#25282c;white-space:pre-wrap;letter-spacing:-.005em}
 .card .cf{position:absolute;left:18px;right:18px;bottom:11px;font-size:16px;color:#85888d;display:flex;justify-content:space-between}
-.ring{position:absolute;border:6px solid var(--blue);border-radius:27px;pointer-events:none}
+.ring{position:absolute;border:6px solid var(--pick);border-radius:27px;pointer-events:none}
 .badge{position:absolute;width:46px;height:46px;border-radius:50%;background:#fff;font-weight:700;font-size:25px;display:flex;align-items:center;justify-content:center}
 .cap{background:#EDEDEB;border-radius:8px;padding:5px 11px;color:#66696e;font-weight:500;margin-right:10px}
 .pass{position:absolute;inset:86px 16px 46px;border-radius:12px;background:linear-gradient(140deg,#1F2E63,#3E63C9);color:#fff;padding:16px 18px}
@@ -90,7 +90,7 @@ body{font-family:"Inter";color:var(--ink);-webkit-font-smoothing:antialiased}
   <div class="win" id="mail" style="left:930px;top:210px;width:860px;height:660px"><div class="bar"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i><span>New Message</span></div>
     <div style="padding:0 46px;font-size:27px;color:#85888d"><div style="height:72px;line-height:72px;border-bottom:1px solid #ECECEA">To: <span style="color:var(--ink)">Design team</span></div><div style="height:72px;line-height:72px;border-bottom:1px solid #ECECEA">Subject: <span style="color:var(--ink)">Thursday</span></div>
     <div style="margin-top:36px;font-size:33px;line-height:48px;color:var(--ink)">Hi all,<br><span id="pasted" style="display:inline-block;margin-top:18px;border-radius:8px">The meeting moved to Thursday at 2:30.<br>Same room as last time.</span></div></div></div>
-  <div class="win" id="pop" style="left:1010px;top:296px;width:700px;height:616px;padding:14px;background:rgba(255,255,255,.97)"><div id="hl" class="abs" style="left:14px;top:14px;width:672px;height:62px;border-radius:15px;background:#2A63DA"></div><div id="items"></div></div>
+  <div class="win" id="pop" style="left:1010px;top:296px;width:700px;height:616px;padding:14px;background:rgba(255,255,255,.97)"><div id="hl" class="abs" style="left:14px;top:14px;width:672px;height:62px;border-radius:15px;background:#204856"></div><div id="items"></div></div>
 </section>
 
 <section class="sc" id="s7" style="background:linear-gradient(150deg,#1C5D6C,#123F4C 60%,#0E2F3B)">
@@ -99,7 +99,7 @@ body{font-family:"Inter";color:var(--ink);-webkit-font-smoothing:antialiased}
   <div class="h c" id="h7c" style="top:120px;color:#fff">Even words in pictures.</div>
   <div class="win" id="shelf" style="left:60px;top:440px;width:1800px;height:462px;border-radius:44px;overflow:hidden">
     <div class="abs" style="left:32px;top:26px;width:450px;height:50px;border-radius:25px;background:#EFEFED;font-size:22px;line-height:50px;padding-left:56px;color:#85888d"><svg class="abs" style="left:19px;top:13px" width="24" height="24" fill="none" stroke="#75787d" stroke-width="2.2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21 21"/></svg><span id="ph">Type to search</span><span id="q" style="color:var(--ink);position:absolute;left:56px"></span></div>
-    <div class="abs" style="right:34px;top:32px;font-size:20px;color:#7C8087;display:flex;align-items:center;gap:0"><span class="cap">↩</span>Paste<span style="width:26px"></span><span class="cap">⇧↩</span>Plain text<span style="width:26px"></span><span class="cap">Space</span>Preview<span style="width:26px"></span><span class="cap">⌥P</span>Pin</div>
+    <div class="abs" style="right:34px;top:32px;font-size:20px;color:#7C8087;display:flex;align-items:center;gap:0"><span class="cap">↩</span>Paste<span style="width:26px"></span><span class="cap">⇧↩</span>Plain text<span style="width:26px"></span><span class="cap">Space</span>Preview<span style="width:26px"></span><span class="cap">⌥P</span>Pin<span style="width:26px"></span><span class="cap">⌘E</span>Edit<span style="width:26px"></span><span class="cap">⌘S</span>Snippet<span style="width:26px"></span><span class="cap">⌥S</span>Select several</div><div class="abs" style="left:500px;top:26px;width:50px;height:50px;border-radius:50%;background:#EFEFED;color:#75787d;font-size:32px;line-height:46px;text-align:center">+</div>
     <div id="cards7"></div><div class="ring" id="ring7" style="left:26px;top:100px;width:333px;height:330px"></div>
   </div>
   <div id="k7"><div class="key" style="left:0;width:96px;height:96px;font-size:42px;border-radius:26px">⇧</div><div class="key" style="left:116px;width:96px;height:96px;font-size:42px;border-radius:26px">⌘</div><div class="key" style="left:232px;width:96px;height:96px;font-size:40px;border-radius:26px">V</div></div>
