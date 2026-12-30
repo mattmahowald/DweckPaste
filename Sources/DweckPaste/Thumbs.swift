@@ -59,6 +59,19 @@ enum Thumbs {
         return i
     }
 
+    /// Text that is the source of an SVG, drawn. It stays text and pastes as text: this only shows what it makes.
+    /// Nothing in it is run and nothing it points to is fetched.
+    static func drawing(_ c: Clip, _ h: History) -> NSImage? {
+        guard c.isSVG else { return nil }
+        let key = "svg \(ObjectIdentifier(h).hashValue) \(c.id) \(c.length) \(c.text.hashValue)" as NSString
+        if let i = cache.object(forKey: key) { return i.size.width > 0 ? i : nil }
+        // Lists carry only the start of a long text.
+        let text = c.text.count < c.length ? h.clip(id: c.id)?.text ?? "" : c.text
+        let i = Pictures.image(Data(text.utf8)).map { NSImage(cgImage: $0, size: NSSize(width: $0.width / 2, height: $0.height / 2)) }
+        cache.setObject(i ?? NSImage(), forKey: key)       // an empty one remembers that it can't be drawn
+        return i
+    }
+
     /// For a menu, a line of text high: the picture itself, or a file's icon.
     static func menu(_ c: Clip, _ h: History) -> NSImage? {
         guard !c.secret, let i = c.kind == .image ? picture(c, h) : c.files.first.map(Clip.icon), let m = i.copy() as? NSImage else { return nil }
@@ -78,11 +91,23 @@ struct Fitted: View {
         GeometryReader { g in
             let s = image.size, a = g.size, fit = min(a.width / s.width, a.height / s.height), fill = max(a.width / s.width, a.height / s.height)
             let k = fit * min(s.width, s.height) >= least ? fit : min(fill, (s.width < s.height ? a.width : least) / min(s.width, s.height))
-            let picture = Image(nsImage: image).resizable().frame(width: s.width * k, height: s.height * k)
+            let frames = (image.representations.first as? NSBitmapImageRep)?.value(forProperty: .frameCount) as? Int ?? 1
+            let picture = Group { if frames > 1 { Moving(image: image) } else { Image(nsImage: image).resizable() } }.frame(width: s.width * k, height: s.height * k)
             if scrolls { ScrollView([.horizontal, .vertical]) { picture.frame(minWidth: a.width, minHeight: a.height) } }
             else { picture.frame(width: a.width, height: a.height, alignment: s.width * k > a.width + 1 ? .leading : s.height * k > a.height + 1 ? .top : .center).clipped() }
         }
     }
+}
+
+/// A picture that moves, such as a GIF. SwiftUI's own picture would show only its first frame.
+struct Moving: NSViewRepresentable {
+    let image: NSImage
+    func makeNSView(context: Context) -> NSImageView {
+        let v = NSImageView(); v.imageScaling = .scaleAxesIndependently; v.animates = true
+        for a in [NSLayoutConstraint.Orientation.horizontal, .vertical] { v.setContentCompressionResistancePriority(.defaultLow, for: a); v.setContentHuggingPriority(.defaultLow, for: a) }
+        return v
+    }
+    func updateNSView(_ v: NSImageView, context: Context) { if v.image !== image { v.image = image } }
 }
 
 /// A copied file: Quick Look's drawing of it, or the icon for its type until that arrives.

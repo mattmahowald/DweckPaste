@@ -43,8 +43,14 @@ extension Clip {
         switch kind {
         case .image: return "Picture"
         case .files: return files.count == 1 ? (files[0].hasDirectoryPath ? "Folder" : "File") : "\(files.count) files"
-        case .text: return color != nil ? "Color" : link != nil ? "Link" : "Text"
+        case .text: return color != nil ? "Color" : link != nil ? "Link" : isSVG ? "SVG" : "Text"
         }
+    }
+    /// Text that looks like the source of an SVG drawing, going by how it starts.
+    var isSVG: Bool {
+        guard kind == .text, !secret, length < 2_000_000 else { return false }
+        let t = text.drop(while: \.isWhitespace).prefix(1_000).lowercased()
+        return t.hasPrefix("<svg") || (t.hasPrefix("<?xml") || t.hasPrefix("<!doctype svg")) && t.contains("<svg")
     }
     var symbol: String {
         if secret { return "key.fill" }
@@ -252,6 +258,8 @@ struct CardView: View {
                 Text(clip.text).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(3)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(12)
+        } else if let drawing = Thumbs.drawing(clip, history) {
+            Fitted(image: drawing).padding(8)
         } else {
             Text(clip.text.trimmingCharacters(in: .newlines)).font(.system(size: 12.5)).lineSpacing(1.5)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, 12).padding(.top, 10)
@@ -279,6 +287,10 @@ struct PreviewView: View {
                     .frame(maxWidth: image.size.width, maxHeight: image.size.height).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 else if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 64, height: 64).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 Text(clip.text).foregroundStyle(.secondary).lineLimit(4).truncationMode(.middle)
+            } else if clip.kind == .text, let image {
+                // The source of an SVG: what it draws, then how it starts.
+                Fitted(image: image, least: 240, scrolls: true)
+                Text(clip.text.prefix(600)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).lineLimit(3)
             } else if let image { Fitted(image: image, least: 240, scrolls: true) }
             else {
                 ScrollView {

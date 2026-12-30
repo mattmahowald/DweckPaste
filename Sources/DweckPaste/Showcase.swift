@@ -57,7 +57,7 @@ enum Showcase {
     static func previews(_ dir: String) -> [(String, Bool)] {
         func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
         var checks: [(String, Bool)] = []
-        let fm = FileManager.default, folder = fm.temporaryDirectory.appendingPathComponent("DweckPaste samples")
+        let fm = FileManager.default, folder = (ProcessInfo.processInfo.environment["DWECK_SAMPLES"].map { URL(fileURLWithPath: $0) } ?? fm.temporaryDirectory).appendingPathComponent("DweckPaste samples")
         try? fm.removeItem(at: folder); try? fm.createDirectory(at: folder.appendingPathComponent("Holiday"), withIntermediateDirectories: true)
         func rep(_ c: [NSColor], _ w: Int, _ h: Int) -> NSBitmapImageRep { NSBitmapImageRep(data: art(c, NSSize(width: w, height: h)))! }
         func made(_ type: String, _ frames: [CGImage]) -> Data {
@@ -112,14 +112,20 @@ enum Showcase {
         pictures.add(Clip(text: "https://www.python.org/static/img/python-logo.png")); let link = pictures.latest!
         pictures.add(Clip(image: paper((1...40).map { "Line \($0) of a long page" }, 700, 3_400, 40))!); let tall = pictures.latest!
         pictures.add(Clip(image: paper(["A single line cut from a wide spreadsheet: Room 400, Lunch 260, Printing 85, Total 745"], 3_600, 150, 44))!); let wide = pictures.latest!
+        pictures.add(Clip(text: svg)); let source = pictures.latest!
+        let pages = pdf([plan, ["Page two"], ["Page three"]], NSSize(width: 420, height: 300))
+        checks.append(("a PDF of several pages is kept whole", copy("com.adobe.pdf", pages, "com.apple.Preview") && pictures.clip(id: pictures.latest!)?.image == pages)); let book = pictures.latest!
         checks.append(("a one-page PDF on the clipboard is a picture", copy("com.adobe.pdf", pdf([plan], NSSize(width: 420, height: 300)), "com.apple.Preview")))
         checks.append(("an SVG on the clipboard is a picture", copy("public.svg-image", Data(svg.utf8), "com.apple.Safari")))
         checks.append(("a WebP is a picture", copy("org.webmproject.webp", Data(base64Encoded: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")!, "com.apple.Safari")))
-        checks.append(("a GIF is a picture", copy("com.compuserve.gif", spin, "com.apple.Safari")))
+        checks.append(("a moving GIF is kept moving", copy("com.compuserve.gif", spin, "com.apple.Safari") && pictures.clip(id: pictures.latest!)?.image == spin)); let moving = pictures.latest!
+        // As big as a phone's photo. It is kept as the JPEG it came as, which a PNG of it would be many times the size of.
+        let large = rep([.systemGreen, .systemTeal, .systemBlue], 6_000, 4_000).representation(using: .jpeg, properties: [.compressionFactor: 0.9])!
+        checks.append(("a photo of 24 million dots is kept as its JPEG", copy("public.jpeg", large, "com.apple.Photos") && pictures.clip(id: pictures.latest!)?.image == large)); let big = pictures.latest!
         checks.append(("a HEIC is a picture", copy("public.heic", made("public.heic", [dusk.cgImage!]), "com.apple.Photos")))
         checks.append(("a JPEG is a picture", copy("public.jpeg", coast.representation(using: .jpeg, properties: [:])!, "com.apple.Photos"))); let photo = pictures.latest!
         pb.releaseGlobally()
-        checks.append(("each is kept as a picture", pictures.search("").filter { $0.kind == .image }.count == 8))
+        checks.append(("each is kept as a picture", pictures.search("").filter { $0.kind == .image }.count == 10))
 
         let was = Prefs.d.object(forKey: Key.previews); Prefs.d.set(true, forKey: Key.previews)
         LinkPreviews.shared.load(pictures.clip(id: link)!, into: pictures) {}
@@ -153,7 +159,17 @@ enum Showcase {
         func id(_ u: URL) -> Int64 { files.search("").first { $0.files.first?.path == u.path && $0.files.count == 1 }!.id }
         for (u, n) in [(jpg, "jpg-file"), (heic, "heic-file"), (doc, "pdf-file"), (txt, "text-file"), (gone, "missing-file")] + (movie.map { [($0, "movie-file")] } ?? []) { preview(files, id(u), n) }
         preview(files, files.search("").first { $0.files.count == 3 }!.id, "several-files")
-        for (i, n) in [(photo, "jpeg-picture"), (tall, "tall-picture"), (wide, "wide-picture"), (link, "picture-link")] { preview(pictures, i, n) }
+        for (i, n) in [(photo, "jpeg-picture"), (tall, "tall-picture"), (wide, "wide-picture"), (link, "picture-link"), (big, "large-photo"), (book, "pdf-pages"), (source, "svg-text"), (moving, "moving-gif")] { preview(pictures, i, n) }
+        // One view of the moving picture, looked at twice.
+        let film = NSHostingView(rootView: Moving(image: NSImage(data: spin)!).frame(width: 120, height: 90)); film.setFrameSize(NSSize(width: 120, height: 90))
+        let screen = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 120, height: 90), styleMask: [.borderless], backing: .buffered, defer: false)
+        screen.isReleasedWhenClosed = false; screen.contentView = film; screen.orderBack(nil)
+        func look() -> Data? { let r = film.bitmapImageRepForCachingDisplay(in: film.bounds)!; film.cacheDisplay(in: film.bounds, to: r); return r.tiffRepresentation }
+        wait(0.1); let first = look(); var moved = false
+        for _ in 0..<20 where !moved { wait(0.1); moved = look() != first }
+        screen.orderOut(nil)
+        checks.append(("a moving GIF moves on screen", moved))
+        checks.append(("the source of an SVG is drawn, and is still text", Thumbs.drawing(pictures.search("").first { $0.id == source }!, pictures) != nil && pictures.clip(id: source)?.kind == .text))
         checks.append(("the large drawing arrives for the preview", FileThumbs.shared.image(jpg, large: true) != nil && FileThumbs.shared.image(doc, large: true) != nil))
         return checks
     }

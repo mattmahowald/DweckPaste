@@ -203,7 +203,7 @@ struct HistoryPane: View {
                 }
                 Toggle(isOn: $ignoreLarge) {
                     Text("Ignore very large copies")
-                    Text("Text over 50,000 characters, or pictures over 20 MB.")
+                    Text("Text over 50,000 characters, or pictures over 100 MB.")
                 }
                 Toggle("Keep copies that are only spaces or blank lines", isOn: $allowBlank)
             }

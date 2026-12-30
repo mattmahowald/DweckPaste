@@ -14,6 +14,7 @@ public final class Watcher {
     private var origin: String?                 // app its words came from, which a remembered copy keeps
     private var seen: Int
     private var manual = false                  // chosen from the menu: keep until the next copy
+    private var forms: PictureForms?            // makes the other forms of the picture on the clipboard, when asked
     public var paused = false { didSet { paused ? pause() : prepare() } }
 
     public init(_ pb: NSPasteboard = .general, front: String?, rule: @escaping (String?) -> Format) {
@@ -61,8 +62,10 @@ public final class Watcher {
         else {
             let i = NSPasteboardItem()
             if let d = c.image {
-                i.setData(d, forType: .png)
-                if let t = NSBitmapImageRep(data: d)?.tiffRepresentation(using: .lzw, factor: 0) { i.setData(t, forType: .tiff) }     // older apps want this
+                // The picture goes back as it was copied, so a GIF still moves and a PDF keeps its pages. PNG and TIFF are on offer beside it.
+                let type = Pictures.type(d) ?? .png
+                i.setData(d, forType: type)
+                forms = PictureForms(d); i.setDataProvider(forms!, forTypes: [.png, .tiff].filter { $0 != type })
             } else {
                 i.setString(c.text, forType: .string)
                 if c.secret { i.setData(Data(), forType: ClipSession.concealed) }    // other clipboard apps leave these alone

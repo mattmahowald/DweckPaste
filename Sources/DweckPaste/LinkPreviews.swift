@@ -36,7 +36,7 @@ final class LinkPreviews: NSObject, URLSessionTaskDelegate {
     private func get(_ u: URL) async throws -> (Data, HTTPURLResponse, Page.Kind) {
         let (bytes, r) = try await session.bytes(from: u)
         guard let r = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        let kind = Page.kind(mime: r.mimeType, at: r.url ?? u), most = kind == .picture ? 5_000_000 : 600_000
+        let kind = Page.kind(mime: r.mimeType, at: r.url ?? u), most = kind == .picture ? 20_000_000 : 600_000
         var d = Data(); let stop = kind == .page ? Data("</head>".utf8) : nil
         if kind == .other { bytes.task.cancel(); return (d, r, kind) }
         for try await b in bytes {

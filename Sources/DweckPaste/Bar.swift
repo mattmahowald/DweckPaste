@@ -325,12 +325,13 @@ final class Preview: NSPanel {
         var img = (c.image ?? (c.link != nil ? history.thumb(c.id) : nil)).flatMap(NSImage.init(data:))
         // A file is drawn by Quick Look, which takes a moment: the card's small drawing stands in until the large one is here.
         if !c.secret, let f = c.files.first { img = FileThumbs.shared.image(f, large: true, arrived: arrived) ?? FileThumbs.shared.image(f) }
+        if img == nil { img = Thumbs.drawing(c, history) }
         // As tall as the text needs, within reason.
         let text = NSAttributedString(string: String(c.text.prefix(5_000)), attributes: [.font: NSFont.systemFont(ofSize: 13)])
             .boundingRect(with: NSSize(width: w - 40, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         var h = min(room, max(120, min(460, text * 1.18 + 76)))
         if c.kind == .files { h = min(room, max(200, min(560, (img?.size.height ?? 64) + min(text, 70) + 86))) }
-        else if let r = img?.representations.first, r.pixelsWide > 0 { h = min(room, max(160, min(560, (w - 32) * CGFloat(r.pixelsHigh) / CGFloat(r.pixelsWide) + (c.kind == .image ? 72 : 130)))) }
+        else if let s = img?.size, s.width > 0 { h = min(room, max(160, min(560, (w - 32) * s.height / s.width + (c.kind == .image ? 72 : 130)))) }
         return (img, h)
     }
 }

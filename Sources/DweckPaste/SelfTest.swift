@@ -262,6 +262,16 @@ enum SelfTest {
             l.model.searching = true; offscreen(AnyView(SimpleView(model: l.model) { _ in }), NSSize(width: 420, height: 2 * SimpleView.row + 16 + SimpleView.field), "picture-text-list"); l.model.searching = false; l.model.query = ""
             check("the menu names it", app.menu(options: false).items.contains { $0.title.hasPrefix("Picture: Marmalade") })
             check("and shows it small", app.menu(options: false).items.first { $0.title.hasPrefix("Picture: Marmalade") }?.image.map { !$0.isTemplate && $0.size.height <= 16 && $0.size.width > 16 } == true)
+            // The menu, opened for real. A menu can't be drawn off screen, so with DWECK_MENU set it stays open that many seconds
+            // and its window number is printed: `screencapture -l <number>` then takes its picture.
+            let opened = app.menu(options: false), hold = ProcessInfo.processInfo.environment["DWECK_MENU"].flatMap(Double.init) ?? 0; var shown = false
+            let look = Timer(timeInterval: 0.6, repeats: false) { _ in
+                for w in NSApp.windows where w.isVisible && w.className.contains("Menu") { shown = true; if hold > 0 { print("menu window \(w.windowNumber)"); fflush(stdout) } }
+            }
+            let close = Timer(timeInterval: 0.8 + hold, repeats: false) { _ in opened.cancelTrackingWithoutAnimation() }
+            for t in [look, close] { RunLoop.main.add(t, forMode: .common) }       // a menu that is open keeps the run loop to itself
+            opened.popUp(positioning: nil, at: NSPoint(x: 200, y: (NSScreen.main?.frame.height ?? 800) - 100), in: nil)
+            check("the menu opens", shown)
             d.set(false, forKey: Key.pictureText); let quiet = copyPicture(picture("Quiet gooseberry")); wait(1.5)
             check("turned off, pictures aren't read", h.clip(id: quiet)?.words == nil && h.search("gooseberry").isEmpty)
             d.removeObject(forKey: Key.pictureText); check("turned on again, it catches up", read(quiet) == "Quiet gooseberry" && h.search("gooseberry").first?.id == quiet)
