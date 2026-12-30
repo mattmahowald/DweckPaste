@@ -58,5 +58,6 @@ The certificate expires on January 28, 2028. Replace the first two secrets befor
 - The site makes claims about privacy, shortcuts and formatting. When the app changes one of those, change the README and the site too.
 - `.github/workflows/site.yml` publishes the folder to GitHub Pages when it changes on `main`. It is separate from releases, and the app's updater doesn't use the site.
 - Visitors reach the site through Cloudflare's proxy, which provides the HTTPS certificate. The DNS records for `dweckpaste.app` and `www` are proxied, encryption is set to Full, and Always Use HTTPS is on. Don't set encryption to Full (strict) or turn the proxy off unless GitHub has issued its own certificate for the domain, or the site stops opening. The privacy page mentions Cloudflare, so change it too if this changes.
+- Cloudflare caches `site.css` and `site.js` for four hours, so the workflow adds a version to their addresses on each deploy. Give any other file a new name when you replace it, or purge it in Cloudflare.
 - The custom domain is set under Settings > Pages. GitHub ignores a `CNAME` file when a workflow publishes the site, so there isn't one.
 - The fonts are Figtree and JetBrains Mono, under the SIL Open Font License. Their licenses are beside them.
