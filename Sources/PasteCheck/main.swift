@@ -293,6 +293,38 @@ do {
     let l = History(file: nil); l.add(Clip(text: "https://a.com")); l.setPage(l.latest!, "Lovely Title", nil)
     yes("found by page title", l.search("lovely").count == 1 && l.search("lovely")[0].page == "Lovely Title" && l.search("a.com lovely").count == 1)
 }
+// The words in pictures
+do {
+    /// White paper with a few lines of black text, as a screenshot of a document would be.
+    func page(_ lines: [String]) -> Data {
+        let w = 900, h = 120 * lines.count + 60
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); NSColor.white.setFill(); NSRect(x: 0, y: 0, width: w, height: h).fill()
+        for (i, l) in lines.enumerated() { (l as NSString).draw(at: NSPoint(x: 40, y: h - 120 * (i + 1)), withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]) }
+        NSGraphicsContext.current = nil
+        return r.representation(using: .png, properties: [:])!
+    }
+    let shot = page(["Quarterly invoice 4471", "Due on Thursday"]), read = PictureText.read(shot)
+    check("reads a picture's text, line by line", read, "Quarterly invoice 4471\nDue on Thursday")
+    yes("a picture without text, or not a picture", PictureText.read(page([])).isEmpty && PictureText.read(Data("junk".utf8)).isEmpty)
+    check("languages Vision can read, in the user's order", PictureText.usable(["fr-CA", "en-GB", "xx-XX", "en-AU", "de-DE"], among: ["en-US", "fr-FR", "de-DE"]).joined(separator: ","), "fr-FR,en-US,de-DE")
+
+    let f = dir.appendingPathComponent("words.db"); var o: History? = History(file: f)
+    o!.add(Clip(text: "an invoice in words")); o!.add(Clip(image: shot)!); o!.add(Clip(image: page([]))!)
+    let blank = o!.clip(at: 0)!.id, id = o!.clip(at: 1)!.id
+    yes("not found before it is read", o!.search("quarterly").isEmpty && o!.clip(id: id)!.words == nil)
+    check("unread pictures, newest first", "\(o!.unread(9))", "\([blank, id])")
+    o!.setWords(id, read); o!.setWords(blank, "")
+    let hit = o!.search("thursday QUARTERLY")
+    yes("found by its words", hit.count == 1 && hit[0].id == id && hit[0].kind == .image && o!.search("invoice").count == 2 && o!.search("4471 zzz").isEmpty)
+    check("named by its first line", "\(hit[0].title) | \(o!.clip(id: blank)!.title)", "Picture: Quarterly invoice 4471 | Picture 900 × 60")
+    yes("nothing is read twice", o!.unread(9).isEmpty && o!.clip(id: blank)!.words == "")
+    o = nil; o = History(file: f)
+    yes("words are saved with the history", o!.search("quarterly").first?.id == id && o!.clip(id: id)!.words == read && o!.clip(id: id)!.image == shot && o!.unread(9).isEmpty)
+    let again = Clip(image: shot)!; o!.add(again); yes("copying it again keeps its words", o!.count == 3 && o!.clip(at: 0)!.words == read)
+    let wt = Watcher(pb, front: "word") { _ in .word }
+    wt.place(Clip(text: o!.clip(id: id)!.words!), plain: true); check("its text goes out as plain text", pb.string(forType: .string) ?? "", read)
+}
 // A 0.1.2 history opens in later versions
 do {
     let f = dir.appendingPathComponent("v13.db"); var db: OpaquePointer?
@@ -301,8 +333,53 @@ do {
     sqlite3_close(db)
     let o = History(file: f); o.add(Clip(text: "z"))
     yes("0.1.2 history carried over", o.search("").map(\.text) == ["z", "newer", "old"] && o.clip(at: 2)!.kind == .text && o.clip(at: 2)!.date == Date(timeIntervalSince1970: 5))
+    yes("and gains what later versions add", o.clip(at: 2)!.words == nil && o.search("old").count == 1 && o.unread(9).isEmpty)
     sqlite3_open(f.path, &db)
     yes("0.1.2 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, html, rtf) VALUES (9, 1, 'q', NULL, NULL)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
+}
+
+// Snippets: pinned copies with a name
+do {
+    let f = dir.appendingPathComponent("snip.db")
+    var s: History? = History(file: f)
+    func names(_ q: String = "") -> String { s!.search(q).map { $0.name ?? "-" }.joined(separator: ",") }
+    for t in ["one", "two", "three"] { s!.add(Clip(text: t, html: Data("<b>\(t)</b>".utf8))) }
+    let sig = s!.addSnippet(name: " Sign-off ", text: "Best,\n\n- **Sam**\n- Acme")!
+    check("a new snippet is pinned, named and in front", "\(names()) \(s!.search("")[0].pinned) \(s!.pinned)", "Sign-off,-,-,- true 1")
+    check("found by name, by words, and by both", "\(s!.search("sign-OFF").count)\(s!.search("acme").count)\(s!.search("sign acme").count)\(s!.search("zzz").count)", "1110")
+    yes("the plain list finds it by name too", s!.search("sign", pinsFirst: false).map(\.name) == ["Sign-off"])
+    yes("nothing to add without text", s!.addSnippet(name: "empty", text: "") == nil)
+    let two = s!.search("two")[0].id
+    s!.rename(two, "Second"); yes("naming a copy pins it and keeps its formatting", s!.clip(id: two)!.pinned && s!.clip(id: two)!.html != nil && names() == "Sign-off,Second,-,-")
+    s!.setText(two, "two, reworded"); let c2 = s!.clip(id: two)!
+    check("rewording keeps the name and drops the old formatting", "\(c2.text) \(c2.name ?? "-") \(c2.html == nil)", "two, reworded Second true")
+    check("title is the name", "\(c2.title)|\(c2.firstLine(40))", "Second|two, reworded")
+    s!.options.limit = 1; check("the limit spares snippets", names(), "Sign-off,Second,-"); s!.options.limit = 0
+    for i in 0..<5 { s!.add(Clip(text: "later \(i)")) }
+    s!.clear(); check("clearing spares snippets", "\(names()) \(s!.count)", "Sign-off,Second 2")
+    s = nil; s = History(file: f)
+    check("still there after reopening", "\(names()) \(s!.clip(id: sig)!.text.hasPrefix("Best,")) \(s!.search("")[0].pinned)", "Sign-off,Second true true")
+    s!.rename(two, ""); yes("an empty name takes the name off, not the pin", s!.clip(id: two)!.name == nil && s!.clip(id: two)!.pinned)
+    s!.pin(sig, false); yes("unpinned, it keeps its name but the limit applies again", s!.clip(id: sig)!.name == "Sign-off" && !s!.clip(id: sig)!.pinned)
+    s!.rename(sig, "Sign-off")
+    // Pasting one goes through the same rules as any copy.
+    let ws = Watcher(pb, front: "word") { ["word": .word, "mail": .rich][$0 ?? ""] ?? .original }
+    ws.place(s!.clip(id: sig)!); yes("pastes into word as a real list", ws.converted && pb.string(forType: .rtf)!.contains("\\ls1"))
+    ws.activated("mail"); yes("and into mail as rich text", ws.clip.current == .rich && pb.string(forType: .html)!.contains("<li><strong>Sam</strong></li>"))
+    ws.activated("terminal"); check("and untouched where there is no rule", pb.string(forType: .string)!, "Best,\n\n- **Sam**\n- Acme")
+    s!.delete(sig); check("deleting is the way to remove one", names(), "-")
+}
+// A 0.1.5 history, from before snippets had names, keeps its pins
+do {
+    let f = dir.appendingPathComponent("v15.db"); var db: OpaquePointer?
+    sqlite3_open(f.path, &db)
+    sqlite3_exec(db, "CREATE TABLE clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB, kind INTEGER NOT NULL DEFAULT 0, app TEXT, pin INTEGER, thumb BLOB, data BLOB, page TEXT); CREATE UNIQUE INDEX clips_ord ON clips(ord); CREATE INDEX clips_pin ON clips(pin) WHERE pin IS NOT NULL; INSERT INTO clips(ord, at, text, pin) VALUES (1, 5, 'kept', 1), (2, 6, 'plain', NULL), (3, 7, 'also kept', 2)", nil, nil, nil)
+    sqlite3_close(db)
+    let o = History(file: f)
+    check("0.1.5 pins carried over, unnamed", o.search("").map { "\($0.text):\($0.pinned):\($0.name ?? "-")" }.joined(separator: " "), "kept:true:- also kept:true:- plain:false:-")
+    o.rename(o.search("")[0].id, "Old pin"); check("and can be named", o.search("old pin").map(\.text).joined(), "kept")
+    sqlite3_open(f.path, &db)
+    yes("0.1.5 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, pin) VALUES (9, 1, 'q', 3)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
 }
 
 // Speed with 100,000 copies
@@ -336,6 +413,45 @@ check("placing is not a new copy", "\(copies)", "0")
 put([.string: "- z"]); w.activated("word"); check("real copy counted once", "\(copies)", "1")
 w.forget("- z"); yes("forget empties clipboard", pb.string(forType: .string) == nil && !w.converted)
 w.activated("slack"); w.activated("word"); yes("stays empty", pb.string(forType: .string) == nil)
+// Pasting in order, and several copies as one
+do {
+    var s = PasteStack()
+    s.add(1); yes("nothing waits before it is started", s.ids.isEmpty && !s.active)
+    s.start(); for i in [3, 1, 2, 1] as [Int64] { s.add(i) }
+    check("oldest first, each once", "\(s.ids)", "[3, 1, 2]")
+    s.remove(3); check("then the next", "\(s.next!) \(s.active)", "1 true")
+    s.remove(2); s.remove(9); check("one taken out of turn leaves the rest in order", "\(s.ids)", "[1]")
+    s.add(7); s.remove(1); check("a copy made meanwhile joins the end", "\(s.next!)", "7")
+    s.remove(7); yes("the last one ends it", !s.active && s.next == nil)
+    s.add(8); yes("and nothing more is collected", s.ids.isEmpty)
+    s.start(); s.add(4); s.stop(); yes("stopping empties it", s.ids.isEmpty && !s.active)
+
+    let list = Clip(text: "- a\n- b\n"), steps = Clip(text: "1. c\n2. d"), words = Clip(text: "2 * 3")
+    var pw = Clip(text: "hunter2"); pw.secret = true
+    let file = Clip(files: [URL(fileURLWithPath: "/tmp/a.txt")])
+    check("joined by a line break, in the order given", Clip.merged([steps, list, words])!.text, "1. c\n2. d\n- a\n- b\n2 * 3")
+    yes("plain copies stay plain", Clip.merged([list, steps])!.html == nil)
+    check("passwords and files are left out", Clip.merged([list, pw, file, words])!.text, "- a\n- b\n2 * 3")
+    yes("nothing left, nothing made", Clip.merged([pw, file]) == nil && Clip.merged([]) == nil)
+    let rich = Clip(text: "Title\nx", html: Data("<p><b>Title</b></p><ul><li>x</li></ul>".utf8))
+    let office = Clip(text: "- kept as typed", html: Data("<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><p>- kept as typed</p></html>".utf8))
+    check("each part keeps its own formatting", body(String(decoding: Clip.merged([rich, steps, words, office])!.html!, as: UTF8.self)),
+          "<p><strong>Title</strong></p><ul><li>x</li></ul><ol><li>c</li><li>d</li></ol><p>2 * 3</p><p>- kept as typed</p>")
+    check("and its plain text", Clip.merged([rich, steps])!.text, "Title\nx\n1. c\n2. d")
+
+    w.activated("word"); w.place(Clip.merged([list, steps])!)
+    yes("a block of Markdown copies becomes Word lists", now() == "word" && pb.string(forType: .rtf)!.contains("\\ls1") && pb.string(forType: .rtf)!.contains("\\ls2"))
+    w.place(Clip.merged([rich, steps])!); yes("so does a block with rich parts", now() == "word" && pb.string(forType: .rtf)!.contains("\\ls2"))
+    w.activated("terminal"); w.place(Clip.merged([list, steps])!); check("the block is left alone where there is no rule", pb.string(forType: .string)!, "- a\n- b\n1. c\n2. d")
+
+    let h = History(file: nil); h.options.passwords = .once
+    h.add(Clip(text: "first")); let first = h.latest!
+    put([.string: "hunter2", .init("org.nspasteboard.ConcealedType"): ""]); h.record(pb); let secret = h.latest!
+    h.add(Clip(text: "second", html: Data("<b>second</b>".utf8))); let second = h.latest!
+    let shown = h.listed([second, 999, secret, first])
+    check("listed in the order asked, without the missing", shown.map(\.title).joined(separator: ","), "second,Password,first")
+    yes("with nothing of the password", shown[1].text.isEmpty && shown[0].html == nil)
+}
 pb.releaseGlobally()
 
 // Clean-ups: tracking parameters

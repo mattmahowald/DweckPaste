@@ -73,13 +73,17 @@ enum Held {
 }
 
 enum Keyboard {
-    static var canPaste: Bool { AXIsProcessTrusted() }
+    /// Both can be replaced by the self-test, which must never press keys in whatever app is in front.
+    static var trusted: () -> Bool = { AXIsProcessTrusted() }
+    static var press: () -> Void = pressPaste
+    static var canPaste: Bool { trusted() }
     static func askForPermission() {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
     }
 
     /// Presses ⌘V in the app in front.
-    static func paste() {
+    static func paste() { press() }
+    private static func pressPaste() {
         let src = CGEventSource(stateID: .combinedSessionState)
         let code = keyCode(for: "v") ?? CGKeyCode(kVK_ANSI_V)
         for down in [true, false] {
