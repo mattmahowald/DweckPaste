@@ -8,6 +8,10 @@
 
 DweckPaste is a free Mac menu bar app that fixes formatting as you paste, and remembers everything you copy.
 
+<a href="marketing/DweckPaste.mp4"><img src="docs/film.gif" alt="A list copied from Claude turns into dashes and asterisks, then DweckPaste turns it back into real bullets in Word" width="100%"></a>
+
+**[Watch the film](marketing/DweckPaste.mp4)** (1 minute, with sound)
+
 ### [Download for Mac](https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg)
 
 macOS 14 or later, Apple silicon or Intel. [How to install](#install)

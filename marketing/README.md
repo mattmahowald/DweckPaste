@@ -12,3 +12,5 @@ Everything in it is made by the code here. The windows and cards are redrawn fro
 | `build.sh` | Makes the film. Takes a few minutes |
 
 If you move a scene, move its sounds in `music.py` too.
+
+The main README shows `docs/film.gif`, a silent preview cut from 4.4–11.4 s and 12.3–19.5 s of the film. Make it again if those scenes change.
