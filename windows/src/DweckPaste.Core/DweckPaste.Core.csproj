@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The .Core package brings no SQLite of its own, so the encrypting build below is the only one loaded. -->
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
+    <PackageReference Include="SQLite3MC.PCLRaw.bundle" Version="2.8.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DweckPaste.Core.Tests" />
+    <InternalsVisibleTo Include="DweckPaste.Windows.Tests" />
+  </ItemGroup>
+</Project>
