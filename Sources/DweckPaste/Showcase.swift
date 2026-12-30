@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import ImageIO
 import PasteCore
 import SwiftUI
 
@@ -25,6 +26,14 @@ enum Showcase {
     }
 
     static func run(_ dir: String) {
+        if ProcessInfo.processInfo.environment["DWECK_PREVIEWS"] != nil {
+            // A timer, not the main queue: Quick Look and the link answer there, and have to get through while this waits.
+            Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in
+                for (n, ok) in previews(dir) { print(ok ? "ok  " : "FAIL", n) }
+                print("finished"); exit(0)
+            }
+            return
+        }
         let h = sample()
         let bar = BarModel(h); bar.open(); bar.selected = 2
         let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 1
@@ -40,6 +49,129 @@ enum Showcase {
             save(compare(notes), dir, "word" + end, dark)
         }
         print("finished"); exit(0)
+    }
+
+    /// Every kind of copy that should show a picture, made up here and drawn off screen into `dir`: files of many types as
+    /// Quick Look draws them, pictures offered in other forms than PNG, long and tall pictures, and a link straight to a picture.
+    /// The files are written to a temporary folder. Returns what was checked on the way.
+    static func previews(_ dir: String) -> [(String, Bool)] {
+        func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        var checks: [(String, Bool)] = []
+        let fm = FileManager.default, folder = (ProcessInfo.processInfo.environment["DWECK_SAMPLES"].map { URL(fileURLWithPath: $0) } ?? fm.temporaryDirectory).appendingPathComponent("DweckPaste samples")
+        try? fm.removeItem(at: folder); try? fm.createDirectory(at: folder.appendingPathComponent("Holiday"), withIntermediateDirectories: true)
+        func rep(_ c: [NSColor], _ w: Int, _ h: Int) -> NSBitmapImageRep { NSBitmapImageRep(data: art(c, NSSize(width: w, height: h)))! }
+        func made(_ type: String, _ frames: [CGImage]) -> Data {
+            let d = NSMutableData(), to = CGImageDestinationCreateWithData(d, type as CFString, frames.count, nil)!
+            for f in frames { CGImageDestinationAddImage(to, f, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.3]] as CFDictionary) }
+            CGImageDestinationFinalize(to); return d as Data
+        }
+        /// White paper with black writing, as dots or as a PDF page.
+        func write(_ lines: [String], _ size: NSSize, _ font: CGFloat) {
+            NSColor.white.setFill(); NSRect(origin: .zero, size: size).fill()
+            for (i, l) in lines.enumerated() { (l as NSString).draw(at: NSPoint(x: font, y: size.height - font * 1.6 * CGFloat(i + 2)), withAttributes: [.font: NSFont.systemFont(ofSize: font), .foregroundColor: NSColor.black]) }
+        }
+        func paper(_ lines: [String], _ w: Int, _ h: Int, _ font: CGFloat) -> Data {
+            let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); write(lines, NSSize(width: w, height: h), font); NSGraphicsContext.restoreGraphicsState()
+            return r.representation(using: .png, properties: [:])!
+        }
+        func pdf(_ pages: [[String]], _ size: NSSize) -> Data {
+            let d = NSMutableData(); var box = CGRect(origin: .zero, size: size)
+            let c = CGContext(consumer: CGDataConsumer(data: d)!, mediaBox: &box, nil)!
+            for lines in pages {
+                c.beginPDFPage(nil); NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+                write(lines, size, 22); NSGraphicsContext.restoreGraphicsState(); c.endPDFPage()
+            }
+            c.closePDF(); return d as Data
+        }
+        func file(_ name: String, _ d: Data) -> URL { let u = folder.appendingPathComponent(name); try? d.write(to: u); return u }
+        let coast = rep([.systemTeal, .systemBlue, .systemYellow], 1200, 800), dusk = rep([.systemIndigo, .systemPink, .systemOrange], 900, 1200)
+        let plan = ["Launch plan", "", "1. Draft the brief", "2. Review with design", "3. Book the room", "4. Send invites by Friday"]
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200'><rect width='300' height='200' fill='#2F7F86'/><circle cx='150' cy='100' r='70' fill='#F4B942'/><path d='M40 170 L150 40 L260 170 Z' fill='none' stroke='white' stroke-width='10'/></svg>"
+        let spin = made("com.compuserve.gif", [[NSColor.systemRed, .systemOrange], [.systemGreen, .systemTeal], [.systemBlue, .systemPurple]].map { rep($0, 480, 360).cgImage! })
+
+        // Files, copied as Finder would copy them.
+        let jpg = file("Harbour.jpg", coast.representation(using: .jpeg, properties: [:])!), heic = file("Dusk.heic", made("public.heic", [dusk.cgImage!]))
+        let gif = file("Spinner.gif", spin), doc = file("Report.pdf", pdf([plan, ["Page two"]], NSSize(width: 612, height: 792))), txt = file("Notes.txt", Data(plan.joined(separator: "\n").utf8))
+        let csv = file("Budget.csv", Data("Item,Cost\nRoom,400\nLunch,260\nPrinting,85\n".utf8)), web = file("Page.html", Data("<h1>Launch plan</h1><p>Draft the brief, then review with design.</p>".utf8))
+        let drawing = file("Logo.svg", Data(svg.utf8)), odd = file("Mystery.xyz", Data("?".utf8)), gone = folder.appendingPathComponent("Gone.png")
+        var movie: URL?
+        if let m = ["ControlCenter.app/Contents/Resources/BentoGalleryIntroduction.mov"].map({ URL(fileURLWithPath: "/System/Library/CoreServices/" + $0) }).first(where: { fm.fileExists(atPath: $0.path) }) {
+            movie = folder.appendingPathComponent("Walkthrough.mov"); try? fm.copyItem(at: m, to: movie!)
+        }
+        let pb = NSPasteboard(name: .init("local.dweckpaste.showcase"))
+        let files = History(file: nil), pictures = History(file: nil)
+        func copyFiles(_ u: [URL]) { pb.clearContents(); pb.writeObjects(u.map { $0 as NSURL }); files.record(pb, app: "com.apple.finder"); Thread.sleep(forTimeInterval: 0.01) }
+        for u in [[gone], [odd], [folder.appendingPathComponent("Holiday", isDirectory: true)]] + [movie].compactMap { $0 }.map { [$0] } + [[drawing], [web], [csv], [txt], [jpg, doc, txt], [doc], [gif], [heic], [jpg]] { copyFiles(u) }
+
+        // Pictures in the forms some apps offer them, with no PNG or TIFF beside them.
+        func copy(_ type: String, _ d: Data, _ app: String) -> Bool {
+            let i = NSPasteboardItem(); i.setData(d, forType: .init(type)); pb.clearContents(); pb.writeObjects([i]); Thread.sleep(forTimeInterval: 0.01)
+            return pictures.record(pb, app: app)
+        }
+        pictures.add(Clip(text: "https://www.python.org/static/img/python-logo.png")); let link = pictures.latest!
+        pictures.add(Clip(image: paper((1...40).map { "Line \($0) of a long page" }, 700, 3_400, 40))!); let tall = pictures.latest!
+        pictures.add(Clip(image: paper(["A single line cut from a wide spreadsheet: Room 400, Lunch 260, Printing 85, Total 745"], 3_600, 150, 44))!); let wide = pictures.latest!
+        pictures.add(Clip(text: svg)); let source = pictures.latest!
+        let pages = pdf([plan, ["Page two"], ["Page three"]], NSSize(width: 420, height: 300))
+        checks.append(("a PDF of several pages is kept whole", copy("com.adobe.pdf", pages, "com.apple.Preview") && pictures.clip(id: pictures.latest!)?.image == pages)); let book = pictures.latest!
+        checks.append(("a one-page PDF on the clipboard is a picture", copy("com.adobe.pdf", pdf([plan], NSSize(width: 420, height: 300)), "com.apple.Preview")))
+        checks.append(("an SVG on the clipboard is a picture", copy("public.svg-image", Data(svg.utf8), "com.apple.Safari")))
+        checks.append(("a WebP is a picture", copy("org.webmproject.webp", Data(base64Encoded: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")!, "com.apple.Safari")))
+        checks.append(("a moving GIF is kept moving", copy("com.compuserve.gif", spin, "com.apple.Safari") && pictures.clip(id: pictures.latest!)?.image == spin)); let moving = pictures.latest!
+        // As big as a phone's photo. It is kept as the JPEG it came as, which a PNG of it would be many times the size of.
+        let large = rep([.systemGreen, .systemTeal, .systemBlue], 6_000, 4_000).representation(using: .jpeg, properties: [.compressionFactor: 0.9])!
+        checks.append(("a photo of 24 million dots is kept as its JPEG", copy("public.jpeg", large, "com.apple.Photos") && pictures.clip(id: pictures.latest!)?.image == large)); let big = pictures.latest!
+        checks.append(("a HEIC is a picture", copy("public.heic", made("public.heic", [dusk.cgImage!]), "com.apple.Photos")))
+        checks.append(("a JPEG is a picture", copy("public.jpeg", coast.representation(using: .jpeg, properties: [:])!, "com.apple.Photos"))); let photo = pictures.latest!
+        pb.releaseGlobally()
+        checks.append(("each is kept as a picture", pictures.search("").filter { $0.kind == .image }.count == 10))
+
+        let was = Prefs.d.object(forKey: Key.previews); Prefs.d.set(true, forKey: Key.previews)
+        LinkPreviews.shared.load(pictures.clip(id: link)!, into: pictures) {}
+        let fileCards = BarModel(files), pictureCards = BarModel(pictures), fileList = BarModel(files, pinsFirst: false), pictureList = BarModel(pictures, pinsFirst: false)
+        fileCards.open(); pictureCards.open(); fileList.open(at: nil); pictureList.open(at: nil); fileList.selected = 2; pictureList.selected = 1
+        func cards(_ m: BarModel) -> some View { frame(BarView(model: m) { _, _ in }, NSSize(width: CGFloat(m.clips.count) * 228 + 26, height: Bar.height), 24) }
+        func list(_ m: BarModel) -> some View { frame(SimpleView(model: m) { _ in }, NSSize(width: 420, height: SimpleView.row * CGFloat(m.clips.count) + 16), 16) }
+        // Drawing the cards asks Quick Look for each file. The drawings arrive a moment later.
+        save(cards(fileCards), dir, "previews-file-cards", false)
+        let shown = [jpg, heic, gif, doc, txt]
+        for _ in 0..<20 where !shown.allSatisfy({ FileThumbs.shared.image($0) != nil }) { wait(0.25) }
+        for _ in 0..<24 where pictures.clip(id: link)?.page == nil { wait(0.5) }
+        wait(1)
+        for u in shown { checks.append(("Quick Look draws \(u.pathExtension)", FileThumbs.shared.image(u) != nil)) }
+        for u in [csv, web, drawing, movie].compactMap({ $0 }) { print("note: Quick Look \(FileThumbs.shared.image(u) != nil ? "draws" : "has no drawing for") \(u.pathExtension)") }
+        checks.append(("a missing file, a folder and an unknown type keep their icons", [gone, odd, folder.appendingPathComponent("Holiday")].allSatisfy { FileThumbs.shared.image($0) == nil }))
+        checks.append(("a link straight to a picture shows it (needs the internet)", pictures.clip(id: link)?.page == "" && pictures.thumb(link) != nil))
+        Prefs.d.set(was, forKey: Key.previews); pictureCards.reload(); pictureList.reload()
+        for dark in [false, true] {
+            let end = dark ? "-dark" : ""
+            save(cards(fileCards), dir, "previews-file-cards" + end, dark); save(cards(pictureCards), dir, "previews-picture-cards" + end, dark)
+            save(HStack(alignment: .top, spacing: 0) { list(fileList); list(pictureList) }, dir, "previews-lists" + end, dark)
+        }
+        // What Space shows, sized as the real panel sizes it.
+        func preview(_ h: History, _ id: Int64, _ n: String) {
+            let c = h.clip(id: id)!
+            _ = Preview.layout(c, h, width: 680, room: 700); for _ in 0..<12 where c.kind == .files && FileThumbs.shared.image(c.files[0], large: true) == nil { wait(0.25) }
+            let (img, tall) = Preview.layout(c, h, width: 680, room: 700)
+            save(frame(PreviewView(clip: c, image: img), NSSize(width: 680, height: tall), 18), dir, "previews-space-" + n, false)
+        }
+        func id(_ u: URL) -> Int64 { files.search("").first { $0.files.first?.path == u.path && $0.files.count == 1 }!.id }
+        for (u, n) in [(jpg, "jpg-file"), (heic, "heic-file"), (doc, "pdf-file"), (txt, "text-file"), (gone, "missing-file")] + (movie.map { [($0, "movie-file")] } ?? []) { preview(files, id(u), n) }
+        preview(files, files.search("").first { $0.files.count == 3 }!.id, "several-files")
+        for (i, n) in [(photo, "jpeg-picture"), (tall, "tall-picture"), (wide, "wide-picture"), (link, "picture-link"), (big, "large-photo"), (book, "pdf-pages"), (source, "svg-text"), (moving, "moving-gif")] { preview(pictures, i, n) }
+        // One view of the moving picture, looked at twice.
+        let film = NSHostingView(rootView: Moving(image: NSImage(data: spin)!).frame(width: 120, height: 90)); film.setFrameSize(NSSize(width: 120, height: 90))
+        let screen = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 120, height: 90), styleMask: [.borderless], backing: .buffered, defer: false)
+        screen.isReleasedWhenClosed = false; screen.contentView = film; screen.orderBack(nil)
+        func look() -> Data? { let r = film.bitmapImageRepForCachingDisplay(in: film.bounds)!; film.cacheDisplay(in: film.bounds, to: r); return r.tiffRepresentation }
+        wait(0.1); let first = look(); var moved = false
+        for _ in 0..<20 where !moved { wait(0.1); moved = look() != first }
+        screen.orderOut(nil)
+        checks.append(("a moving GIF moves on screen", moved))
+        checks.append(("the source of an SVG is drawn, and is still text", Thumbs.drawing(pictures.search("").first { $0.id == source }!, pictures) != nil && pictures.clip(id: source)?.kind == .text))
+        checks.append(("the large drawing arrives for the preview", FileThumbs.shared.image(jpg, large: true) != nil && FileThumbs.shared.image(doc, large: true) != nil))
+        return checks
     }
 
     /// Every settings pane, light and dark, drawn off screen. Returns each pane's name and the size its window took.

@@ -320,7 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let m = add(menu, c.title, #selector(chooseClip(_:)))
             m.representedObject = c.id
             m.toolTip = String(c.text.prefix(500))
-            if c.pinned || c.secret || c.kind != .text { m.image = NSImage(systemSymbolName: c.pinned ? "pin" : c.symbol, accessibilityDescription: c.pinned ? "Pinned" : c.kindName) }
+            if c.pinned || c.secret || c.kind != .text { m.image = (c.pinned ? nil : Thumbs.menu(c, history)) ?? NSImage(systemSymbolName: c.pinned ? "pin" : c.symbol, accessibilityDescription: c.pinned ? "Pinned" : c.kindName) }
             if options {
                 let sub = NSMenu()
                 for (t, a) in [("Paste", #selector(pasteClip(_:))), ("Copy", #selector(copyClip(_:))), (c.pinned ? "Unpin" : "Pin", #selector(pinClip(_:))), ("Delete", #selector(deleteClip(_:)))] where !(c.secret && t == "Pin") {

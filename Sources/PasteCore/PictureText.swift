@@ -11,16 +11,14 @@ public enum PictureText {
     /// The text found, one line per line of the picture. Empty when there is none or the picture can't be read.
     /// Slow: call it away from the main thread.
     public static func read(_ image: Data, languages: [String] = Locale.preferredLanguages) -> String {
-        guard let s = CGImageSourceCreateWithData(image as CFData, nil),
-              let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any],
-              let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int,
-              w >= 8, h >= 8, w * h <= mostPixels else { return "" }
+        // Read from the dots, upright, whatever form the picture is kept in: the first frame or page when there are several.
+        guard let s = Pictures.size(image), s.width >= 8, s.height >= 8, s.width * s.height <= mostPixels, let dots = Pictures.image(image) else { return "" }
         let r = VNRecognizeTextRequest()
         r.recognitionLevel = .accurate
         r.usesLanguageCorrection = true
         let known = usable(languages, among: (try? r.supportedRecognitionLanguages()) ?? [])
         if !known.isEmpty { r.recognitionLanguages = known }
-        guard (try? VNImageRequestHandler(data: image).perform([r])) != nil else { return "" }
+        guard (try? VNImageRequestHandler(cgImage: dots).perform([r])) != nil else { return "" }
         let lines = (r.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         return String(lines.joined(separator: "\n").prefix(mostCharacters))
     }

@@ -14,7 +14,7 @@ public struct Clip {
     public var app: String?         // bundle identifier of the app it was copied from
     public var pinned = false
     public var name: String?        // a snippet's name: a pinned copy that was given one
-    public var image: Data?         // the picture itself, only when fetched by id
+    public var image: Data?         // the picture itself, in the form it is kept in, only when fetched by id
     public var page: String?        // a link's page title; empty when it has none, nil when not looked up
     public var words: String?       // the text in a picture; empty when it has none, nil when not read yet
     public var secret = false       // a password: never saved, and its text is left out of lists
@@ -23,10 +23,9 @@ public struct Clip {
 
     /// A picture. Nil when the data isn't one.
     public init?(image: Data) {
-        guard let s = CGImageSourceCreateWithData(image as CFData, nil),
-              let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any],
-              let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int else { return nil }
-        self.init(text: "Picture \(w) × \(h)")
+        guard let s = Pictures.size(image) else { return nil }
+        // Frames aren't counted: a moving picture is still one picture. The pages of a PDF are worth knowing.
+        self.init(text: "Picture \(s.width) × \(s.height)" + (s.parts > 1 && Pictures.type(image) == .pdf ? ", \(s.parts) pages" : ""))
         kind = .image; self.image = image
     }
     /// Files, remembered by where they are. Folders keep a trailing slash.
@@ -151,9 +150,9 @@ public final class History {
         if c?.kind == .image { store.run("SELECT data FROM clips WHERE id = ?", [id]) { c?.image = Store.data($0, 0) } }
         return c
     }
-    /// What was found at a link: its title and a small picture.
+    /// What was found at a link: its title and a picture, kept large enough to fill the preview.
     public func setPage(_ id: Int64, _ title: String, _ image: Data?) {
-        store.run("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
+        store.run("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap { Self.small($0, most: 1_400, photo: true) }, id])
     }
 
     /// Replaces a text item's words with an edited version. The formatting it was copied with no longer matches, so it goes.
@@ -242,8 +241,8 @@ public final class History {
         for item in items {
             let words = item.string(forType: .string) ?? ""
             // Browsers add the address to a copied picture. Word and Excel add a picture to copied text, which stays text.
-            if options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil, let png = Self.png(item) {
-                if options.ignoreLarge && png.count > 20_000_000 { continue }
+            if options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil, let png = Self.picture(item) {
+                if options.ignoreLarge && png.count > Self.large { continue }
                 if let c = Clip(image: png) { return keep(c) }
             }
             guard let text = item.string(forType: .string) else { continue }
@@ -255,14 +254,35 @@ public final class History {
         return false
     }
 
-    private static func png(_ i: NSPasteboardItem) -> Data? {
-        i.data(forType: .png) ?? i.data(forType: .tiff).flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+    /// Pictures bigger than this are left alone when large copies are ignored. A camera's photo is far smaller, even as a PNG.
+    private static let large = 100_000_000
+    /// The picture in an item, in the form worth keeping. Apps offer the same picture in several forms, and they aren't worth the same.
+    private static func picture(_ i: NSPasteboardItem) -> Data? {
+        let others = i.types.filter(Pictures.holds)
+        func first(_ ok: (NSPasteboard.PasteboardType) -> Bool, parts: Int = 1) -> Data? {
+            others.lazy.filter(ok).compactMap { i.data(forType: $0).flatMap(Pictures.kept) }.first { parts == 1 || (Pictures.size($0)?.parts ?? 1) >= parts }
+        }
+        func drawn(_ t: NSPasteboard.PasteboardType) -> Bool { t == .pdf || t == Pictures.svg }
+        // A moving picture, or a PDF of several pages, comes first: the still picture offered beside it is only its start.
+        if let d = first({ [.pdf, .init("com.compuserve.gif"), .init("org.webmproject.webp"), .init("public.heics")].contains($0) }, parts: 2) { return d }
+        if let d = i.data(forType: .png) { return d }
+        // A JPEG or HEIC is the photo as it was made, and a fraction of the size of the TIFF beside it.
+        if let d = first({ !drawn($0) }) { return d }
+        if let d = i.data(forType: .tiff).flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) { return d }
+        return first(drawn)
     }
-    private static func small(_ d: Data) -> Data? {
-        guard let s = CGImageSourceCreateWithData(d as CFData, nil),
-              let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                                                 kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary) else { return nil }
-        return NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])
+    /// `most` is the longer side, in dots. PNG keeps see-through parts; a JPEG is far smaller for a photo without any.
+    private static func small(_ d: Data, most: Double = 480, photo: Bool = false) -> Data? {
+        var most = most
+        // A PDF or an SVG has to be drawn before it can be made small.
+        guard let d = Pictures.type(d).map({ $0 == .pdf || $0 == Pictures.svg }) == true ? Pictures.png(d) : d, let s = CGImageSourceCreateWithData(d as CFData, nil) else { return nil }
+        // A long strip or a tall page is shown from its start, and needs more dots along it for anything there to be made out.
+        if let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double,
+           max(w, h) > 3 * min(w, h) { most = min(2_400, 400 * max(w, h) / min(w, h)) }
+        guard let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                                 kCGImageSourceThumbnailMaxPixelSize: most] as CFDictionary) else { return nil }
+        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(i.alphaInfo)
+        return NSBitmapImageRep(cgImage: i).representation(using: photo && opaque ? .jpeg : .png, properties: [.compressionFactor: 0.85])
     }
 
     /// Copying something already here moves it to the top instead of adding it twice. False when it couldn't be stored.
@@ -287,7 +307,7 @@ public final class History {
     private func pack(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).compressed(using: .lzfse) as Data } }
     private func insert(_ c: Clip, _ ord: String, _ date: Date?) -> Bool {
         guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?)",
-                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image]) else { return false }
+                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap { Self.small($0) }, c.image]) else { return false }
         count += 1
         return true
     }

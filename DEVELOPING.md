@@ -9,6 +9,8 @@
 - Look at the settings window without putting it on screen: `./build.sh test`, then `open -g --env DWECK_SETTINGS=<folder> DweckPasteTest.app` draws every pane there, light and dark.
 - Redraw the README's pictures: `./build.sh test`, then `open --env DWECK_PICTURES="$PWD/docs" DweckPasteTest.app`. They use made-up content.
 - Try the updater: `./build.sh test`, then `open -n --env DWECK_UPDATE_FROM=0.1.0 DweckPasteTest.app` looks for updates as if it were 0.1.0, and shows the dot and the menu item. A test build never installs one. Add `--env DWECK_UPDATE_SHOTS=<folder>` to draw the icon, the menu and what Check for Updates says there. To run a real install without touching anything installed, copy any app to a scratch folder and `open -n --env DWECK_UPDATE_TEST=<that copy> --stdout result.txt DweckPasteTest.app`: it downloads the newest release, checks it, and puts it over the copy.
+- Look at how every kind of copy is drawn: `./build.sh test`, then `open -g --env DWECK_PICTURES=<folder> --env DWECK_PREVIEWS=1 DweckPasteTest.app`. It writes made-up files of many types to a temporary folder and draws their cards, list rows and previews off screen, with pictures copied as JPEG, HEIC, GIF, WebP, PDF and SVG, and a link straight to a picture. Add `--env DWECK_SAMPLES=<folder>` to put the files somewhere else, such as Downloads, to see what macOS asks before it lets them be drawn.
+- See the menu itself: the self-test opens it for a moment. With `--env DWECK_MENU=<seconds>` it stays open that long, since a menu can't be drawn off screen.
 - Don't run the binary inside the app directly: macOS 26 can then tie its menu bar icon to the app you ran it from, and hide it.
 - History is saved in `~/Library/Application Support/DweckPaste/history.db`.
 

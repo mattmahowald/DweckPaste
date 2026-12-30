@@ -313,15 +313,25 @@ final class Preview: NSPanel {
 
     func show(above bar: NSRect) {
         guard let id = model.clip?.id, let c = model.history.clip(id: id), let area = NSScreen.screens.first(where: { $0.frame.intersects(bar) })?.visibleFrame else { orderOut(nil); return }
-        let w = min(680, area.width - 40), room = area.maxY - bar.maxY - 24
-        let img = (c.image ?? (c.link != nil ? model.history.thumb(id) : nil)).flatMap(NSImage.init(data:))
+        let w = min(680, area.width - 40)
+        let (img, h) = Self.layout(c, model.history, width: w, room: area.maxY - bar.maxY - 24) { [weak self] in if self?.isVisible == true, self?.model.clip?.id == id { self?.show(above: bar) } }
+        setFrame(NSRect(x: bar.midX - w / 2, y: bar.maxY + 12, width: w, height: h), display: true)
+        Bar.fill(contentView!, with: NSHostingView(rootView: PreviewView(clip: c, image: img)))
+        orderFront(nil)
+    }
+
+    /// The picture to show for an item, when it has one, and how tall the panel should be. `arrived` runs when a better picture is ready.
+    static func layout(_ c: Clip, _ history: History, width w: CGFloat, room: CGFloat, arrived: (() -> Void)? = nil) -> (image: NSImage?, height: CGFloat) {
+        var img = (c.image ?? (c.link != nil ? history.thumb(c.id) : nil)).flatMap(NSImage.init(data:))
+        // A file is drawn by Quick Look, which takes a moment: the card's small drawing stands in until the large one is here.
+        if !c.secret, let f = c.files.first { img = FileThumbs.shared.image(f, large: true, arrived: arrived) ?? FileThumbs.shared.image(f) }
+        if img == nil { img = Thumbs.drawing(c, history) }
         // As tall as the text needs, within reason.
         let text = NSAttributedString(string: String(c.text.prefix(5_000)), attributes: [.font: NSFont.systemFont(ofSize: 13)])
             .boundingRect(with: NSSize(width: w - 40, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         var h = min(room, max(120, min(460, text * 1.18 + 76)))
-        if let r = img?.representations.first, r.pixelsWide > 0 { h = min(room, max(160, min(560, (w - 32) * CGFloat(r.pixelsHigh) / CGFloat(r.pixelsWide) + (c.kind == .image ? 72 : 130)))) }
-        setFrame(NSRect(x: bar.midX - w / 2, y: bar.maxY + 12, width: w, height: h), display: true)
-        Bar.fill(contentView!, with: NSHostingView(rootView: PreviewView(clip: c, image: img)))
-        orderFront(nil)
+        if c.kind == .files { h = min(room, max(200, min(560, (img?.size.height ?? 64) + min(text, 70) + 86))) }
+        else if let s = img?.size, s.width > 0 { h = min(room, max(160, min(560, (w - 32) * s.height / s.width + (c.kind == .image ? 72 : 130)))) }
+        return (img, h)
     }
 }
