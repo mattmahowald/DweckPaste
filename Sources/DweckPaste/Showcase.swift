@@ -78,8 +78,8 @@ enum Showcase {
             let role = get(e, kAXRoleAttribute) as? String ?? "", wanted = ["AXButton", "AXCheckBox", "AXPopUpButton", "AXIncrementor", "AXTextField", "AXSwitch", "AXMenuButton"]
             let title = (get(e, kAXTitleUIElementAttribute)).flatMap { get($0 as! AXUIElement, kAXValueAttribute) as? String }
             let name = [get(e, kAXDescriptionAttribute) as? String, get(e, kAXTitleAttribute) as? String, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
-            // The window's own close button and a stepper's arrows are named by macOS.
-            let system = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton", "AXIncrementArrow", "AXDecrementArrow"].contains(get(e, kAXSubroleAttribute) as? String ?? "")
+            // The window's own close button, a stepper's arrows and a scroll bar's page areas are named by macOS.
+            let system = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton", "AXIncrementArrow", "AXDecrementArrow", "AXIncrementPage", "AXDecrementPage"].contains(get(e, kAXSubroleAttribute) as? String ?? "")
             let own = wanted.contains(role) && !system ? [(role, name, "\(get(e, kAXValueAttribute) ?? "" as AnyObject)")] : []
             return own + ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).flatMap(walk)
         }
