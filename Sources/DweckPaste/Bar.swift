@@ -56,6 +56,7 @@ final class BarModel: ObservableObject {
     /// Starts at one item, or at the top when it isn't near.
     func open(at id: Int64?, only: [Int64]? = nil) {
         self.only = only
+        previewing = false; pages = [:]
         query = ""; limit = Self.page; reload()
         selected = clips.firstIndex { $0.id == id } ?? 0
     }
@@ -335,7 +336,7 @@ extension NSPanel {
     }
 }
 
-/// The whole of one item, above the bar.
+/// The whole of one item, above the cards or beside the list.
 final class Preview: NSPanel {
     private let model: BarModel
     init(_ m: BarModel) {
@@ -349,9 +350,10 @@ final class Preview: NSPanel {
     }
     override var canBecomeKey: Bool { false }       // the bar keeps the keys
 
-    func show(above bar: NSRect) {
+    /// Above the cards, or beside the list when there is room for it there.
+    func show(above bar: NSRect, beside: Bool = false) {
         guard let id = model.clip?.id, let c = model.clip?.kind == .image ? model.clip : model.history.clip(id: id), let area = NSScreen.screens.first(where: { $0.frame.intersects(bar) })?.visibleFrame else { orderOut(nil); return }
-        let w = min(680, area.width - 40), room = area.maxY - bar.maxY - 24
+        let w = min(680, beside ? area.maxX - bar.maxX - 24 : area.width - 40), room = beside ? area.height - 24 : area.maxY - bar.maxY - 24
         let page = model.page(c)
         let img = ((c.kind == .image ? model.history.picture(id, page) : nil) ?? (c.link != nil ? model.history.thumb(id) : nil)).flatMap(NSImage.init(data:))
         // As tall as the text needs, within reason.
@@ -360,7 +362,8 @@ final class Preview: NSPanel {
         var h = min(room, max(120, min(460, text * 1.18 + 76)))
         if let r = img?.representations.first, r.pixelsWide > 0 { h = min(room, max(160, min(560, (w - 32) * CGFloat(r.pixelsHigh) / CGFloat(r.pixelsWide) + (c.kind == .image ? 72 : 130)))) }
         if c.kind == .files, c.isStack { h = min(room, 480) }
-        setFrame(NSRect(x: bar.midX - w / 2, y: bar.maxY + 12, width: w, height: h), display: true)
+        let y = beside ? max(area.minY + 12, min(bar.midY - h / 2, area.maxY - 12 - h)) : bar.maxY + 12
+        setFrame(NSRect(x: beside ? bar.maxX + 12 : bar.midX - w / 2, y: y, width: w, height: h), display: true)
         Glass.fill(contentView!, with: NSHostingView(rootView: PreviewView(clip: c, image: img, page: page)))
         orderFront(nil)
     }

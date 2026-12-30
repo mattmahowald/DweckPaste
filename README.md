@@ -86,10 +86,13 @@ Look for the clipboard icon at the top of your screen.
 |---|---|
 | Tap **V** | Go to an older copy |
 | Let go | Paste it |
+| Press **Space** | Preview the whole item, such as a photo. **←** and **→** flip through a stack of photos |
 | Tap **F** | Search, then let go and type |
 | Press **Esc** | Close without pasting |
 
 Your history has no size limit unless you set one, and you can change both shortcuts.
+
+While you hold the keys with the list open, macOS’s own shortcuts such as ⌘Space and ⌘Tab wait, so Space doesn’t open Spotlight.
 </details>
 
 <details>

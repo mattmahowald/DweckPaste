@@ -487,6 +487,39 @@ enum SelfTest {
             b.hide(); for c in h.search("", limit: 99, pinsFirst: false) where c.kind == .files && c.files.first?.path.contains("dweck-photos-") == true { h.delete(c.id) }
             try? FileManager.default.removeItem(at: album)
 
+            // Space in the list. With the shortcut held, keys come as key equivalents.
+            func hkey(_ c: Int, again: Bool = false) {
+                _ = l.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: l.windowNumber, context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: again, keyCode: UInt16(c))!); wait(0.05)
+            }
+            func panel() -> NSWindow? { NSApp.windows.first { $0.title == "Preview" && $0.isVisible } }
+            func clear(_ p: NSWindow?) -> Bool {
+                guard let p, let area = p.screen?.visibleFrame else { return false }
+                return p.frame.minX >= l.frame.maxX && area.contains(p.frame)
+            }
+            copy("a note")
+            let duo = copyStack(Array(trio.prefix(2))), unpasted = l.usual
+            var pasted = 0
+            l.usual = { _ in pasted += 1 }
+            Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35)
+            check("the list opens without a preview", l.isVisible && l.model.clip?.id == duo && panel() == nil)
+            hkey(kVK_ANSI_V, again: true); check("the held shortcut repeating doesn't move the list", l.model.selected == 0)
+            hkey(kVK_Space); check("space previews beside the list", l.holding && clear(panel()))
+            if let p = panel() { wait(0.3); shot(face(p as! NSPanel), "list-preview"); shot(face(l), "list-previewing") }
+            hkey(kVK_Space, again: true); check("holding space doesn't flicker", panel() != nil)
+            hkey(kVK_RightArrow); check("the right arrow flips the photo", l.model.selected == 0 && l.model.page(l.model.clip!) == 1)
+            hkey(kVK_DownArrow); check("moving on previews the next item", l.model.clip?.text == "a note" && panel() != nil)
+            hkey(kVK_RightArrow); check("arrows still move from other items", l.model.selected == 2)
+            hkey(kVK_Space); check("space again closes it", panel() == nil && l.isVisible)
+            hkey(kVK_Space); Held.escape = { true }; wait(0.1); Held.escape = { false }; Held.modifiers = { [] }; wait(0.1)
+            check("escape closes both and pastes nothing", panel() == nil && !l.isVisible && pasted == 0 && pb.data(forType: .png) == trio[0])
+            Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35); hkey(kVK_Space); Held.modifiers = { [] }; wait(0.1)
+            check("letting go closes both and pastes as usual", panel() == nil && !l.isVisible && pasted == 1)
+            Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.3); l.search(); Held.modifiers = { [] }; wait(0.15)
+            func skey(_ c: Int, _ ch: String) { l.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: l.windowNumber, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: UInt16(c))!); wait(0.05) }
+            skey(kVK_Space, " "); check("space previews from an empty search", l.model.searching && panel() != nil && l.model.query.isEmpty)
+            skey(kVK_Escape, "\u{1b}"); check("escape closes the preview first", panel() == nil && l.isVisible); l.cancel(); l.usual = unpasted
+            h.delete(duo); if let c = h.search("a note").first { h.delete(c.id) }
+
             // Snippets. The window brings this app forward, so these come after everything that needs another app in front.
             let s = app.snippets
             hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.text.hasPrefix("Launch plan") }!; let plan = m.clip!.id
