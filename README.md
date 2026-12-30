@@ -52,12 +52,12 @@ A quick ⌘V pastes the way it always has. Keep ⌘ held and your recent copies 
 
 ## Everything you copied, at a glance
 
-Press **⇧⌘V** to see your history as cards: text, links with their title and picture, colors, pictures and files. Start typing to search it all.
+Press **⇧⌘V** to see your history as cards: text, links with their title and picture, colors, pictures and files. Start typing to search it all. Pictures are found by the words in them, so a screenshot turns up when you type something it says.
 
 | In the cards | |
 |---|---|
 | **Return** | Paste |
-| **⇧Return** | Paste as plain text |
+| **⇧Return** | Paste as plain text. On a picture, paste the words in it |
 | **⌥Return** | Copy without pasting |
 | **⌘1** to **⌘9** | Paste by number |
 | **Space** | Preview |
@@ -87,6 +87,7 @@ DweckPaste can only recognize passwords that come from a password app or are mar
 
 - There is no account, no tracking and no cloud. Your history stays on your Mac.
 - Link previews are the only thing that uses the internet. Showing a link's card visits that site once. Links that look private are skipped, and you can turn previews off.
+- The words in your pictures are read on your Mac, by macOS itself. Nothing is sent anywhere, and you can turn this off.
 - You can ignore any app, or pause the history by Option-clicking the menu bar icon.
 - The history file isn't encrypted. Other accounts on your Mac can't open it, but apps running under yours could.
 
@@ -94,19 +95,12 @@ DweckPaste can only recognize passwords that come from a password app or are mar
 
 1. **[Download DweckPaste](https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg)** and open the file.
 2. Drag DweckPaste onto Applications, then open it from there.
-3. macOS says it can't check the app, because DweckPaste isn't registered with Apple. Click **Done**, not Move to Trash.
-4. Go to **System Settings > Privacy & Security**, scroll down to **Security**, and click **Open Anyway**.
-5. To let DweckPaste paste for you, turn it on in **System Settings > Privacy & Security > Accessibility**. The ⌘V list needs this.
+3. macOS asks if you're sure, because it came from the internet. Click **Open**.
+4. To let DweckPaste paste for you, turn it on in **System Settings > Privacy & Security > Accessibility**. The ⌘V list needs this.
 
 Look for the clipboard icon at the top of your screen.
 
 ## Questions
-
-<details>
-<summary><b>Why does macOS warn me about it?</b></summary>
-<br>
-Apple charges developers a yearly fee to have their apps checked, and DweckPaste is free and hasn't been through that. Only open it if you downloaded it from this page or got it from someone you trust.
-</details>
 
 <details>
 <summary><b>Why does it need the Accessibility permission?</b></summary>
@@ -117,7 +111,7 @@ macOS requires it for any app that presses ⌘V for you. Without it, formatting 
 <details>
 <summary><b>How do I update?</b></summary>
 <br>
-Quit DweckPaste, download it again, and choose Replace when you drag it to Applications. macOS will ask you to approve the new version. Your history and settings are kept.
+Quit DweckPaste, download it again, and choose Replace when you drag it to Applications. Your history and settings are kept.
 </details>
 
 <details>

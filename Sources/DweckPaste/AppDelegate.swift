@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var bar = Bar(history: history)
     lazy var simple = SimpleList(history: history)
     lazy var snippets = SnippetEditor(history: history)
+    lazy var reader = PictureReader(history: history)
     #if DEBUG
     let pb = (ProcessInfo.processInfo.environment["DWECK_SELFTEST"] ?? ProcessInfo.processInfo.environment["DWECK_PICTURES"]) == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
     #else
@@ -50,6 +51,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.current = self.recorded ? self.history.latest : nil
             if self.skipNext { self.skipNext = false; self.updateIcon() }
             if self.bar.isVisible { self.bar.model.arrived() }
+            self.reader.wake()
+        }
+        // A picture's text can arrive while a search for it is on screen.
+        reader.done = { [weak self] in
+            guard let self else { return }
+            if self.bar.isVisible { self.bar.model.arrived() }
+            if self.simple.isVisible { self.simple.model.arrived() }
         }
         bar.choose = { [weak self] id, u in self?.use(id, paste: u != .copy && Prefs.d.bool(forKey: Key.panelPastes), plain: u == .plain) }
         simple.choose = { [weak self] id in self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) }
@@ -109,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if item.isVisible != show { item.isVisible = show }     // setting it saves a default, which calls back here
             updateIcon()
             if wanted != active && !pasting { register(wanted) }
+            reader.wake()
         }
     }
 
@@ -180,7 +189,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func use(_ id: Int64, paste: Bool, plain: Bool = false) {
-        guard let c = history.clip(id: id) else { return }
+        guard var c = history.clip(id: id) else { return }
+        // As plain text, a picture is the words in it. One without any stays a picture.
+        if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t) }
         watcher.noticeCopy()
         watcher.place(c, plain: plain)
         recorded = true; current = id

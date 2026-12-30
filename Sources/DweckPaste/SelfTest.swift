@@ -159,6 +159,33 @@ enum SelfTest {
             secret("pa55-three"); pb.clearContents(); wait(0.6); check("cleared by its manager, gone here", !h.search("").contains { $0.secret })
             secret("pa55-four"); app.dropOldPasswords(olderThan: 0); check("unused passwords expire", !h.search("").contains { $0.secret } && pb.string(forType: .string) == nil)
 
+            // The words in pictures
+            func picture(_ words: String) -> Data {
+                let i = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in
+                    NSColor.white.setFill(); r.fill()
+                    (words as NSString).draw(at: NSPoint(x: 40, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]); return true
+                }
+                return NSBitmapImageRep(data: i.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+            }
+            func copyPicture(_ p: Data) -> Int64 { let i = NSPasteboardItem(); i.setData(p, forType: .png); pb.clearContents(); pb.writeObjects([i]); wait(0.6); return h.latest! }
+            func read(_ id: Int64) -> String? { for _ in 0..<24 where h.clip(id: id)?.words == nil { wait(0.25) }; return h.clip(id: id)?.words }
+            let png = picture("Marmalade recipe 7731"), shotID = copyPicture(png), pictures = h.count
+            check("a copied picture is kept", h.clip(id: shotID)?.kind == .image)
+            check("its text is read in the background", read(shotID) == "Marmalade recipe 7731")
+            check("a picture without text is settled too", read(m.history.search("Picture 640").first?.id ?? 0) == "")
+            hot(); wait(0.3); m.query = "marmalade 7731"; wait(0.2)
+            check("cards find the picture by its words", m.clips.map(\.id) == [shotID]); shot(b.contentView!, "picture-text-cards")
+            key(kVK_Return, "\r", .shift); check("shift-return gives its text, not the picture", !b.isVisible && pb.string(forType: .string) == "Marmalade recipe 7731" && pb.data(forType: .png) == nil)
+            wait(0.5); check("which adds nothing to the history", h.count == pictures)
+            hot(); wait(0.3); m.query = "marmalade"; key(kVK_Return, "\r"); check("return still gives the picture", !b.isVisible && pb.data(forType: .png) == png)
+            l.model.open(at: nil); l.model.query = "recipe"
+            check("the list finds it too, and names it", l.model.clips.map(\.id) == [shotID] && l.model.clips[0].firstLine(90) == "Picture: Marmalade recipe 7731")
+            l.model.searching = true; offscreen(AnyView(SimpleView(model: l.model) { _ in }), NSSize(width: 420, height: 2 * SimpleView.row + 16 + SimpleView.field), "picture-text-list"); l.model.searching = false; l.model.query = ""
+            check("the menu names it", app.menu(options: false).items.contains { $0.title.hasPrefix("Picture: Marmalade") })
+            d.set(false, forKey: Key.pictureText); let quiet = copyPicture(picture("Quiet gooseberry")); wait(1.5)
+            check("turned off, pictures aren't read", h.clip(id: quiet)?.words == nil && h.search("gooseberry").isEmpty)
+            d.removeObject(forKey: Key.pictureText); check("turned on again, it catches up", read(quiet) == "Quiet gooseberry" && h.search("gooseberry").first?.id == quiet)
+            h.delete(quiet); h.delete(shotID)
             // Snippets. The window brings this app forward, so these come after everything that needs another app in front.
             let s = app.snippets
             hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.text.hasPrefix("Launch plan") }!; let plan = m.clip!.id
