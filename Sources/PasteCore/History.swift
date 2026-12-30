@@ -110,8 +110,10 @@ public final class History: ObservableObject {
     static let sensitive = ["PasswordPboardType", "org.nspasteboard.ConcealedType", "com.agilebits.onepassword"]
 
     static func isSensitive(_ pb: NSPasteboard, app: String?) -> Bool {
-        passwordApps.contains(app ?? "") || (pb.types ?? []).contains { sensitive.contains($0.rawValue) }
-            || (pb.pasteboardItems ?? []).contains { item in
+        if passwordApps.contains(app ?? "") { return true }
+        // The legacy PasswordPboardType name is available on the board, but the item may expose only its UTI.
+        if pb.types?.contains(where: { sensitive.contains($0.rawValue) }) == true { return true }
+        return (pb.pasteboardItems ?? []).contains { item in
             item.types.contains { sensitive.contains($0.rawValue) }
         }
     }
@@ -261,10 +263,14 @@ public final class History: ObservableObject {
 
     /// Remembers what is on the pasteboard, unless it should be ignored.
     @discardableResult
-    public func record(_ pb: NSPasteboard, app: String? = nil, secret: Bool? = nil) -> Bool {
-        let sensitive = secret ?? Self.isSensitive(pb, app: app)
+    public func record(_ pb: NSPasteboard, app: String? = nil) -> Bool {
+        let generation = pb.changeCount
+        return record(pb, app: app, sensitive: Self.isSensitive(pb, app: app), generation: generation)
+    }
+
+    func record(_ pb: NSPasteboard, app: String?, sensitive: Bool, generation: Int) -> Bool {
         if sensitive, options.passwords != .always {
-            guard options.passwords == .once, let t = pb.string(forType: .string), !t.isEmpty, t.count < 10_000 else { return false }
+            guard options.passwords == .once, let t = pb.string(forType: .string), !t.isEmpty, t.count < 10_000, pb.changeCount == generation else { return false }
             addSecret(t, app)
             return true
         }
@@ -272,7 +278,11 @@ public final class History: ObservableObject {
             let types = Set(i.types.map(\.rawValue))
             return types.isDisjoint(with: Self.transient)
         }
-        func keep(_ c: Clip) -> Bool { var c = c; c.app = app; c.sensitive = sensitive; return add(c) }
+        func keep(_ c: Clip) -> Bool {
+            guard pb.changeCount == generation else { return false }
+            var c = c; c.app = app; c.sensitive = sensitive
+            return add(c)
+        }
         if options.media {
             let files = items.compactMap { $0.string(forType: .fileURL).flatMap(URL.init(string:)).flatMap { ($0 as NSURL).filePathURL } }
             if !files.isEmpty { return keep(Clip(files: files)) }

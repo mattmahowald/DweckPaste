@@ -21,6 +21,7 @@ public final class Watcher {
     public init(_ pb: NSPasteboard = .general, front: String?, history: History? = nil, rule: @escaping (String?) -> Format) {
         self.pb = pb; self.front = front; self.rule = rule; self.history = history
         clip = ClipSession(pb); generation = pb.changeCount
+        protected = History.passwordApps.contains(front ?? "") || Self.office.contains(front?.lowercased() ?? "")
         history?.removed = { [weak self] id in
             guard let self, current == id else { return }
             current = nil
@@ -41,7 +42,9 @@ public final class Watcher {
         source = front; manual = false; consumed = false; current = nil
         let sensitive = History.isSensitive(pb, app: front)
         protected = sensitive || Self.office.contains(front?.lowercased() ?? "")
-        if let history, shouldRecord(), history.record(pb, app: front, secret: sensitive) { current = history.latest }
+        if let history, shouldRecord(), history.record(pb, app: front, sensitive: sensitive, generation: n) {
+            current = history.latest
+        }
         onCopy?()
     }
 
@@ -90,17 +93,14 @@ public final class Watcher {
             }
             objects = [i]
         }
-        guard pb.changeCount == before else { return false }
-        let cleared = pb.clearContents()
-        guard pb.changeCount == cleared, pb.writeObjects(objects) else { return false }
+        guard let placed = pb.replaceContents(with: objects, ifUnchangedSince: before) else { return false }
         clip.discard()
-        generation = pb.changeCount
+        generation = placed
         current = c.id == 0 ? nil : c.id
         source = nil; manual = plain; consumed = false
         protected = sensitive || Self.office.contains(c.app?.lowercased() ?? "")
-        let placed = generation
         prepare()
-        return generation == placed || clip.isOurs
+        return pb.changeCount == generation && (generation == placed || clip.isOurs)
     }
 
     public func canPaste(_ n: Int) -> Bool { !consumed && generation == n && pb.changeCount == n }
