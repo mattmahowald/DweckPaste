@@ -1,0 +1,1 @@
+{ "name": "dweckpaste-film", "private": true, "type": "module", "scripts": { "build": "./build.sh" }, "dependencies": { "gsap": "^3.13.0" } }

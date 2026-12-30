@@ -3,5 +3,7 @@ DweckPaste.app/
 DweckPasteTest.app/
 *.dmg
 .screenshots/
+marketing/node_modules/
+marketing/build/
 .worktrees/
 .claude/worktrees/
