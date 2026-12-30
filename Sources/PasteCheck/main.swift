@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import PasteCore
 import SQLite3
 
@@ -382,10 +383,119 @@ do {
     yes("0.1.5 can still write to it", sqlite3_exec(db, "INSERT INTO clips(ord, at, text, pin) VALUES (9, 1, 'q', 3)", nil, nil, nil) == SQLITE_OK); sqlite3_close(db)
 }
 
-// Speed with 100,000 copies
+// Encrypted on disk
 do {
-    let f = dir.appendingPathComponent("big.db"), n = 100_000
-    let big = History(file: f), filler = String(repeating: "lorem ipsum dolor ", count: 15)
+    let fm = FileManager.default, e = dir.appendingPathComponent("enc"), f = e.appendingPathComponent("history.encrypted"), plain = e.appendingPathComponent("history.db")
+    try! fm.createDirectory(at: e, withIntermediateDirectories: true)
+    func files(_ d: URL = e) -> [String] { ((try? fm.contentsOfDirectory(atPath: d.path)) ?? []).sorted() }
+    /// Whether any file in the folder holds these bytes as they are.
+    func onDisk(_ s: String, _ d: URL = e) -> Bool { files(d).contains { (try? Data(contentsOf: d.appendingPathComponent($0)))?.range(of: Data(s.utf8)) != nil } }
+    func noise(_ w: Int) -> Data {      // a picture that doesn't compress, so it is as big as it looks
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: w, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        for i in 0..<r.bytesPerRow * w { r.bitmapData![i] = i % 4 == 3 ? 255 : UInt8.random(in: 0...255) }
+        return r.representation(using: .png, properties: [:])!
+    }
+    func texts(_ h: History) -> String { h.search("").map { ($0.pinned ? "*" : "") + $0.text.prefix(12) }.joined(separator: ",") }
+
+    // A history as older versions left it: plain, with formatting, a picture, files, a link's title and two pins.
+    let pic = noise(700)
+    var old: History? = History(file: plain)
+    old!.add(Clip(text: "PLAINMARK first", html: Data("<b>PLAINMARK html</b>".utf8), rtf: Data("{\\rtf1 PLAINMARK}".utf8)))
+    old!.add(Clip(image: pic)!); let picID = old!.latest!
+    old!.add(Clip(files: [URL(fileURLWithPath: "/Users/x/PLAINMARK.txt")]))
+    old!.add(Clip(text: "https://plainmark.example/a")); old!.setPage(old!.latest!, "PLAINMARK title", pic)
+    old!.add(Clip(text: "PLAINMARK last")); old!.pin(old!.latest!, true); old!.pin(picID, true)
+    let before = texts(old!), small = old!.thumb(picID)!
+    old = nil
+    yes("plain history really is plain", onDisk("PLAINMARK first") && onDisk("SQLite format 3"))
+
+    let keys = KeyStore.memory()
+    var h: History? = History(file: f, keys: keys)
+    check("plain history brought over, pins and order kept", texts(h!), before)
+    yes("nothing to report", h!.trouble == nil)
+    let p = h!.search("").first { $0.kind == .image }!
+    yes("picture, its small version and formatting intact", h!.clip(id: p.id)!.image == pic && h!.thumb(p.id) == small && h!.search("first").first.flatMap { h!.clip(id: $0.id) }?.html == Data("<b>PLAINMARK html</b>".utf8))
+    yes("link's title intact", h!.search("plainmark title").count == 1)
+    check("plain file gone, encrypted one in its place", files().joined(separator: ","), "history.encrypted")
+    yes("nothing readable left", !onDisk("PLAINMARK") && !onDisk("plainmark") && !onDisk("SQLite format 3") && !onDisk("clips"))
+    check("still private", "\((try! fm.attributesOfItem(atPath: f.path)[.posixPermissions] as! NSNumber).intValue)", "\(0o600)")
+    h = nil; h = History(file: f, keys: keys)
+    check("same again next time", texts(h!), before)
+
+    // Everyday use, through the encryption.
+    for i in 0..<300 { h!.add(Clip(text: "ENCMARK copy \(i) " + String(repeating: "x", count: i * 7))) }
+    for c in h!.search("copy 1", limit: 50) { h!.delete(c.id) }
+    h!.options.limit = 100; h!.options.limit = 0
+    yes("adding, deleting and trimming", h!.count == 102 && h!.search("ENCMARK copy 299").count == 1 && h!.pinned == 2)
+    h!.clear(); yes("clearing, pins kept", h!.count == 2 && texts(h!).hasPrefix("*PLAINMARK la,*Picture"))
+    h!.add(Clip(text: "ENCMARK kept"))
+    yes("none of it readable on disk", !onDisk("ENCMARK") && !onDisk("PLAINMARK") && files() == ["history.encrypted"])
+
+    // A small change must not rewrite a big picture.
+    h!.add(Clip(image: noise(1000))!)
+    let was = try! Data(contentsOf: f)
+    h!.add(Clip(text: "one more")); h!.pin(h!.latest!, true)
+    let now = try! Data(contentsOf: f), block = 4096 + 28
+    let changed = (0..<max(was.count, now.count) / block + 1).filter { i in let r = i * block ..< (i + 1) * block; return was.subdata(in: r.clamped(to: 0..<was.count)) != now.subdata(in: r.clamped(to: 0..<now.count)) }.count
+    print("  a small change rewrote \(changed) of \(now.count / block) blocks"); yes("small change, small write", was.count > 3_000_000 && changed < 12)
+
+    // An older version was used for a while, leaving a new plain file beside the encrypted one.
+    old = History(file: plain); old!.add(Clip(text: "from older")); old!.add(Clip(text: "pinned older")); old!.pin(old!.latest!, true); old = nil
+    h = nil; h = History(file: f, keys: keys)
+    yes("both histories joined, newer on top, pins after pins", texts(h!).hasPrefix("*PLAINMARK la,*Picture 700 ,*one more,*pinned older,from older,Picture 1000"))
+    yes("and the plain one is gone again", files() == ["history.encrypted"] && h!.trouble == nil)
+    let full = texts(h!); h = nil
+    let good = try! Data(contentsOf: f)
+
+    // What older versions couldn't read is kept, but not readable in place.
+    try! Data("PLAINMARK junk that is not a database at all".utf8).write(to: plain); try! Data("PLAINMARK older junk".utf8).write(to: plain.appendingPathExtension("damaged"))
+    h = History(file: f, keys: keys)
+    let kept = e.appendingPathComponent("history.encrypted.unreadable-history.db")
+    yes("unreadable plain files sealed and reported", h!.trouble == .unreadable(kept) && !onDisk("PLAINMARK") && files().count == 3 && texts(h!) == full)
+    yes("and can be opened with the key", (try? AES.GCM.open(.init(combined: Data(contentsOf: kept)), using: keys.load()!)) == Data("PLAINMARK junk that is not a database at all".utf8))
+    h = nil; for n in files() where n != "history.encrypted" { try! fm.removeItem(at: e.appendingPathComponent(n)) }
+
+    // The Keychain says no: nothing on disk is touched, and nothing is saved.
+    struct No: Error {}
+    for (name, k) in [("refused", KeyStore(load: { throw No() }, save: { _ in })), ("can't keep a new key", KeyStore(load: { nil }, save: { _ in throw No() }))] {
+        h = History(file: f, keys: k); h!.add(Clip(text: "ENCMARK unsaved"))
+        yes("key \(name): history left alone", h!.trouble == .locked && h!.count == 1 && h!.bytes == nil && files() == ["history.encrypted"] && (try! Data(contentsOf: f)) == good && !onDisk("ENCMARK"))
+        h = nil
+    }
+
+    // The wrong key, no key, or a file someone changed: set aside whole, never deleted, and a new history started.
+    func aside() -> URL? { files().first { $0.hasPrefix("history.encrypted.unreadable-") }.map(e.appendingPathComponent) }
+    func restore() { for n in files() { try! fm.removeItem(at: e.appendingPathComponent(n)) }; try! good.write(to: f) }
+    for (name, k, damage) in [("wrong key", KeyStore.memory(SymmetricKey(size: .bits256)), false), ("missing key", KeyStore.memory(), false), ("changed file", keys, true)] {
+        if damage { var d = good; d[100] ^= 1; try! d.write(to: f) }
+        h = History(file: f, keys: k)
+        let a = aside()
+        yes("\(name): set aside and reported", a != nil && h!.trouble == a.map(History.Trouble.unreadable) && h!.count == 0 && files().count == 2)
+        yes("\(name): the file is kept whole", a.flatMap { try? Data(contentsOf: $0) }.map { damage ? $0.count == good.count : $0 == good } == true)
+        h!.add(Clip(text: "fresh start")); h = nil; h = History(file: f, keys: k)
+        yes("\(name): new history works and lasts", h!.count == 1 && h!.trouble == nil && (try? k.load()) != nil)
+        h = nil
+        if !damage {    // and when the right key is back, so is the history
+            let back = e.appendingPathComponent("back"); try! fm.createDirectory(at: back, withIntermediateDirectories: true)
+            try! fm.copyItem(at: a!, to: back.appendingPathComponent("history.encrypted"))
+            check("\(name): the kept file opens with the right key", texts(History(file: back.appendingPathComponent("history.encrypted"), keys: keys)), full)
+        }
+        restore()
+    }
+    // Blocks can't be moved about either.
+    var d = good; let b = 4096 + 28; d.replaceSubrange(0..<b, with: good.subdata(in: b..<2 * b)); try! d.write(to: f)
+    h = History(file: f, keys: keys); yes("a block in the wrong place is refused", aside() != nil && h!.count == 0); h = nil; restore()
+
+    h = History(file: f, keys: keys); check("the real one still opens", texts(h!), full)
+    try! Data("x".utf8).write(to: e.appendingPathComponent("history.encrypted.unreadable-1"))
+    h!.options.save = false; check("turning saving off removes it all", files().joined(separator: ","), ""); check("and keeps the copies", texts(h!), full)
+    h!.options.save = true; h = nil; check("and on again", texts(History(file: f, keys: keys)), full)
+}
+
+// Speed with 100,000 copies, plain and then encrypted
+for keys in [nil, KeyStore.memory()] {
+    let f = dir.appendingPathComponent(keys == nil ? "big.db" : "big/history.encrypted"), n = 100_000
+    let big = History(file: f, keys: keys), filler = String(repeating: "lorem ipsum dolor ", count: 15)
     func ms(_ name: String, _ limit: Double, _ work: () -> Void) {
         let t = Date(); work(); let d = Date().timeIntervalSince(t) * 1000
         print(String(format: "  %@: %.1f ms", name, d)); yes("\(name) is quick", d < limit)
@@ -399,7 +509,7 @@ do {
     ms("oldest item", 30) { _ = big.clip(at: n) }
     ms("search, one match", 400) { if big.search("number 99999").count != 1 { failed += 1 } }
     ms("search, none", 400) { _ = big.search("nowhere") }
-    ms("open", 200) { _ = History(file: f).count }
+    ms("open", 200) { _ = History(file: f, keys: keys).count }
     print("  size: \(big.bytes! / 1_000_000) MB")
 }
 try? FileManager.default.removeItem(at: dir)

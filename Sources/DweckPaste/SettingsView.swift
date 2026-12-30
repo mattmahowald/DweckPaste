@@ -260,7 +260,7 @@ struct PrivacyPane: View {
                 }
                 Toggle(isOn: $save) {
                     Text("Save history to disk")
-                    Text("Stored on this Mac, unencrypted. Turning this off deletes the saved file.")
+                    Text("Stored on this Mac, encrypted. Turning this off deletes the saved file.")
                 }
                 Toggle(isOn: $previews) {
                     Text("Show link previews")

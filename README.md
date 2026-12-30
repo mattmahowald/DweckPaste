@@ -123,7 +123,8 @@ DweckPaste can only recognize passwords that come from a password app or are mar
 - Once a day DweckPaste asks GitHub for the newest version's number. It sends nothing about you or your copies, and you can turn this off.
 - The words in your pictures are read on your Mac, by macOS itself. Nothing is sent anywhere, and you can turn this off.
 - You can ignore any app, or pause the history by Option-clicking the menu bar icon.
-- The history file isn't encrypted. Other accounts on your Mac can't open it, but apps running under yours could.
+- Your saved history is encrypted. Its key is made on your Mac and kept in your Keychain, so the file means nothing to an app that reads it directly, or to anyone who gets hold of a copy or a backup of it without your Keychain.
+- It isn't a vault. Software running as you that macOS lets into your Keychain could still get the key, and while DweckPaste is running your copies are in its memory, like the clipboard itself.
 
 ## Install
 
@@ -155,7 +156,13 @@ Version 0.1.7 and older can't do this. For those, quit DweckPaste, download it a
 <details>
 <summary><b>How do I remove it?</b></summary>
 <br>
-Quit DweckPaste and drag it to the Trash. To delete your history too, delete the folder <code>~/Library/Application Support/DweckPaste</code>.
+Quit DweckPaste and drag it to the Trash. To delete your history too, delete the folder <code>~/Library/Application Support/DweckPaste</code>. Its key is the item named "DweckPaste history key" in Keychain Access, which you can delete as well.
+</details>
+
+<details>
+<summary><b>Is my history safe from other apps?</b></summary>
+<br>
+Safer, not safe. The saved history is encrypted with a key kept in your Mac's Keychain, so an app that opens the file sees nothing it can use, and neither does anyone with a backup or a copy of just that file. macOS gives the key to DweckPaste without asking and makes other apps ask you first, but it can't stop everything: software that is running as you and gets into your Keychain can read the key, and anything on the clipboard can be read by any app while it is there. If macOS ever shows a message that DweckPaste wants to use your Keychain, that is DweckPaste asking for its own key. If the key is lost, the history can't be opened by anyone, including you. DweckPaste keeps the file, tells you, and starts a new one.
 </details>
 
 <details>

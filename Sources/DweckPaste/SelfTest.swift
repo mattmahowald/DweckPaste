@@ -60,6 +60,8 @@ enum SelfTest {
             add(Clip(text: "Launch plan\n- Draft the brief\n- Review with design\n- Book the room\n- Send invites by Friday"), "com.anthropic.claudefordesktop", 0)
             add(Clip(text: "sample one"), "com.microsoft.Word", 0); add(Clip(text: "sample two"), "com.tinyspeck.slackmacgap", 0)
             let start = h.count
+            let saved = (try? Data(contentsOf: Prefs.historyFile)) ?? Data()
+            check("history is saved, and can't be read where it lies", saved.count > 4000 && ["sample one", "Budget 2027", "SQLite format"].allSatisfy { saved.range(of: Data($0.utf8)) == nil })
 
             check("both shortcuts registered", app.hotKeys.count == 2)
             hot(); check("shortcut opens the bar", b.isVisible && b.holding && m.selected == 0)
@@ -306,6 +308,7 @@ enum SelfTest {
             check("each pane is one width, and fits a small screen", panes.allSatisfy { $0.1.width == panes[0].1.width && $0.1.height > 150 && $0.1.height <= 700 })
             let word = app.rules.installed.first ?? "com.apple.Notes", had = app.rules.own[word]; app.rules.own[word] = Cleanups(trackers: true, invisibles: true, quotes: .curly)
             offscreen(AnyView(AppCleanups(rules: app.rules, id: word)), NSSize(width: 440, height: 300), "cleanups"); app.rules.own[word] = had
+            try? FileManager.default.removeItem(at: Prefs.historyFile.deletingLastPathComponent())
             print("finished"); fflush(stdout); pb.releaseGlobally(); NSApp.terminate(nil)
         }
     }

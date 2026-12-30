@@ -62,7 +62,12 @@ enum Prefs {
         return o
     }
 
-    /// Each build (real or test) keeps its history under its own name.
-    static let historyFile = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "DweckPaste")/history.db")
+    private static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "DweckPaste"
+    static let selfTest = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] != nil
+    /// Each build (real or test) keeps its history under its own name, and its key under its own name in the Keychain.
+    /// A self-test keeps both to itself and throws them away, so it never waits for the Keychain to ask about a new build.
+    static let historyFile = (selfTest ? FileManager.default.temporaryDirectory.appendingPathComponent("\(name)-selftest-\(getpid())")
+                                       : FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/\(name)"))
+        .appendingPathComponent("history.encrypted")
+    static var keys: KeyStore { selfTest ? .memory() : .keychain(service: Bundle.main.bundleIdentifier ?? "local.dweckpaste", label: "\(name) history key") }
 }

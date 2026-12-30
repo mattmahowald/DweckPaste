@@ -1,24 +1,31 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
 /// The history on disk, or in memory when `file` is nil. Newest has the highest `ord`.
+/// With a key, everything written to disk is encrypted on its way there, and the rest of the code never sees the difference.
 final class Store {
     private var db: OpaquePointer?
+    private let sealer: Sealer?
+    let key: SymmetricKey?
     private var cache: [String: OpaquePointer] = [:]
     let file: URL?
     private static let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     /// Fails when the file can't be opened or isn't a healthy history.
-    init?(file: URL?) {
-        self.file = file
+    init?(file: URL?, key: SymmetricKey? = nil) {
+        self.file = file; self.key = key
+        sealer = file == nil ? nil : key.map(Sealer.init)
         let fm = FileManager.default
         if let file {
             try? fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             // Readable by this user only, from the start. SQLite gives its side files the same permissions.
             if !fm.fileExists(atPath: file.path) { fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
         }
-        guard sqlite3_open(file?.path ?? ":memory:", &db) == SQLITE_OK else { sqlite3_close_v2(db); return nil }
+        guard sqlite3_open_v2(file?.path ?? ":memory:", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_URI, sealer?.name) == SQLITE_OK else { close(); return nil }
         sqlite3_busy_timeout(db, 1000)
+        // Decrypting costs more than reading, so more of an encrypted history is kept in memory once read: up to 32 MB, not SQLite's usual 2.
+        if sealer != nil { exec("PRAGMA cache_size=-32000") }
         // secure_delete overwrites deleted copies instead of leaving them readable in the file.
         guard exec("PRAGMA secure_delete=ON"),
               exec("CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB)"),
@@ -76,6 +83,27 @@ final class Store {
         guard let b = sqlite3_backup_init(other.db, "main", db, "main") else { return false }
         sqlite3_backup_step(b, -1)
         return sqlite3_backup_finish(b) == SQLITE_OK
+    }
+
+    /// Adds every copy in an unencrypted history file above the ones here, all or nothing. Pins there come after the pins here.
+    func absorb(_ plain: URL) -> Bool {
+        let usual = String(cString: sqlite3_vfs_find(nil).pointee.zName)
+        guard exec("ATTACH '\(plain.absoluteString.replacingOccurrences(of: "'", with: "''"))?vfs=\(usual)' AS old") else { return false }
+        defer { cache.values.forEach { sqlite3_finalize($0) }; cache = [:]; exec("DETACH old") }
+        var columns: [String] = []
+        run("SELECT name FROM pragma_table_info('clips') WHERE name != 'id'") { columns.append(Self.text($0, 0)) }
+        let up = number("SELECT coalesce(max(ord), 0) FROM clips") - number("SELECT coalesce(min(ord), 1) FROM old.clips") + 1
+        let pins = number("SELECT coalesce(max(pin), 0) FROM clips")
+        let moved = columns.map { $0 == "ord" ? "ord + \(up)" : $0 == "pin" ? "pin + \(pins)" : $0 }
+        return exec("INSERT INTO clips(\(columns.joined(separator: ", "))) SELECT \(moved.joined(separator: ", ")) FROM old.clips ORDER BY ord")
+    }
+
+    /// Reads the whole file again from disk, as the next launch will, and checks it is sound and holds `count` copies.
+    func readsBack(_ count: Int) -> Bool {
+        guard let again = Store(file: file, key: key) else { return false }
+        var sound = false
+        again.run("PRAGMA integrity_check") { sound = Self.text($0, 0) == "ok" }
+        return sound && again.number("SELECT count(*) FROM clips") == count
     }
 
     static func text(_ s: OpaquePointer, _ c: Int32) -> String {
