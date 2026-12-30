@@ -214,11 +214,13 @@ struct CardView: View {
             }
             .padding(12)
         } else if clip.kind == .image {
-            if let i = history.thumb(clip.id).flatMap(NSImage.init(data:)) { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).padding(8) }
+            if let i = Thumbs.picture(clip, history) { Fitted(image: i).padding(8) }
+            else { Image(systemName: "photo").font(.system(size: 30)).foregroundStyle(.secondary).accessibilityHidden(true) }
         } else if clip.kind == .files {
-            VStack(spacing: 8) {
-                if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 56, height: 56) }
-                Text(clip.firstLine(40)).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+            // The first file stands for them all. The title and the line under it say how many there are.
+            VStack(spacing: 7) {
+                if let f = clip.files.first { FileThumb(file: f).frame(maxHeight: FileThumbs.card.height) }
+                Text(clip.firstLine(40)).font(.system(size: 12.5)).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 12)
         } else if let c = clip.color {
@@ -227,7 +229,7 @@ struct CardView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(red: c[0], green: c[1], blue: c[2], opacity: c[3]))
         } else if let u = clip.link, let title = clip.page, !title.isEmpty {
-            let picture = history.thumb(clip.id).flatMap(NSImage.init(data:))
+            let picture = Thumbs.picture(clip, history)
             VStack(alignment: .leading, spacing: 0) {
                 if let picture { Color.clear.frame(height: 78).overlay { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill) }.clipped().accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 4) {
@@ -237,6 +239,12 @@ struct CardView: View {
                 .padding(.horizontal, 12).padding(.top, 9)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else if let u = clip.link, let picture = Thumbs.picture(clip, history) {
+            // A link straight to a picture, or to a page that offers a picture and no title.
+            VStack(spacing: 0) {
+                Fitted(image: picture).padding([.horizontal, .top], 8).accessibilityHidden(true)
+                Text((u.host ?? "").replacingOccurrences(of: "www.", with: "")).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).padding(.horizontal, 12).padding(.vertical, 6)
+            }
         } else if let u = clip.link {
             VStack(alignment: .leading, spacing: 5) {
                 Image(systemName: "link").font(.system(size: 18, weight: .medium)).foregroundStyle(.tint)
@@ -265,7 +273,13 @@ struct PreviewView: View {
                 if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 if let t = clip.page, !t.isEmpty { Text(t).font(.title3.bold()).lineLimit(2) }
                 Text(clip.text).foregroundStyle(.secondary).lineLimit(3)
-            } else if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else if clip.kind == .files {
+                // Quick Look's drawing of the first file, no larger than it was made, or its icon when there is none.
+                if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).shadow(color: .black.opacity(0.22), radius: 2, y: 0.5)
+                    .frame(maxWidth: image.size.width, maxHeight: image.size.height).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 64, height: 64).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                Text(clip.text).foregroundStyle(.secondary).lineLimit(4).truncationMode(.middle)
+            } else if let image { Fitted(image: image, least: 240, scrolls: true) }
             else {
                 ScrollView {
                     Text(clip.text.prefix(20_000)).font(.system(size: 13)).lineSpacing(2).textSelection(.disabled).frame(maxWidth: .infinity, alignment: .leading)

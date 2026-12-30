@@ -261,6 +261,7 @@ enum SelfTest {
             check("the list finds it too, and names it", l.model.clips.map(\.id) == [shotID] && l.model.clips[0].firstLine(90) == "Picture: Marmalade recipe 7731")
             l.model.searching = true; offscreen(AnyView(SimpleView(model: l.model) { _ in }), NSSize(width: 420, height: 2 * SimpleView.row + 16 + SimpleView.field), "picture-text-list"); l.model.searching = false; l.model.query = ""
             check("the menu names it", app.menu(options: false).items.contains { $0.title.hasPrefix("Picture: Marmalade") })
+            check("and shows it small", app.menu(options: false).items.first { $0.title.hasPrefix("Picture: Marmalade") }?.image.map { !$0.isTemplate && $0.size.height <= 16 && $0.size.width > 16 } == true)
             d.set(false, forKey: Key.pictureText); let quiet = copyPicture(picture("Quiet gooseberry")); wait(1.5)
             check("turned off, pictures aren't read", h.clip(id: quiet)?.words == nil && h.search("gooseberry").isEmpty)
             d.removeObject(forKey: Key.pictureText); check("turned on again, it catches up", read(quiet) == "Quiet gooseberry" && h.search("gooseberry").first?.id == quiet)
@@ -306,6 +307,8 @@ enum SelfTest {
             check("each pane is one width, and fits a small screen", panes.allSatisfy { $0.1.width == panes[0].1.width && $0.1.height > 150 && $0.1.height <= 700 })
             let word = app.rules.installed.first ?? "com.apple.Notes", had = app.rules.own[word]; app.rules.own[word] = Cleanups(trackers: true, invisibles: true, quotes: .curly)
             offscreen(AnyView(AppCleanups(rules: app.rules, id: word)), NSSize(width: 440, height: 300), "cleanups"); app.rules.own[word] = had
+            // Files as Quick Look draws them, pictures in other forms than PNG, and a link straight to a picture.
+            for (n, ok) in Showcase.previews(dir) { check(n, ok) }
             print("finished"); fflush(stdout); pb.releaseGlobally(); NSApp.terminate(nil)
         }
     }
