@@ -41,13 +41,15 @@ extension Clip {
     var kindName: String {
         if secret { return "Password" }
         switch kind {
-        case .image: return "Picture"
+        case .image: return pictures > 1 ? "\(pictures) pictures" : "Picture"
+        case .files where isStack: return "\(files.count) picture files"
         case .files: return files.count == 1 ? (files[0].hasDirectoryPath ? "Folder" : "File") : "\(files.count) files"
         case .text: return color != nil ? "Color" : link != nil ? "Link" : "Text"
         }
     }
     var symbol: String {
         if secret { return "key.fill" }
+        if isStack { return "photo.stack" }
         switch kind {
         case .image: return "photo"
         case .files: return "doc"
@@ -57,7 +59,7 @@ extension Clip {
     var detail: String {
         if secret { return "" }
         switch kind {
-        case .image: return text.replacingOccurrences(of: "Picture ", with: "")
+        case .image: return pictures > 1 ? "" : text.replacingOccurrences(of: "Picture ", with: "")
         case .files: return files.first?.deletingLastPathComponent().lastPathComponent ?? ""
         case .text: return color != nil || link != nil ? "" : "\(length.formatted()) character\(length == 1 ? "" : "s")"
         }
@@ -94,7 +96,7 @@ struct BarView: View {
         let paste = Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"
         HStack(spacing: Theme.Space.md) {
             if model.marked.isEmpty {
-                KeyHint("↩", paste); KeyHint("⇧↩", "Plain text"); KeyHint("Space", "Preview"); KeyHint("⌥P", "Pin"); KeyHint("⌘E", "Edit"); KeyHint("⌘S", "Snippet"); KeyHint("⌥S", "Select several")
+                KeyHint("↩", paste); KeyHint("⇧↩", "Plain text"); KeyHint("Space", "Preview"); KeyHint("⌥P", "Pin"); if model.clip?.isStack == true { KeyHint("↑↓", "Flip photos") } else { KeyHint("⌘E", "Edit") }; KeyHint("⌘S", "Snippet"); KeyHint("⌥S", "Select several")
             } else {
                 KeyHint("↩", "\(paste) \(model.marked.count) together"); KeyHint("⌘↩", "Paste one at a time"); KeyHint("⌥S", "Select"); KeyHint("Esc", "Clear")
             }
@@ -116,7 +118,9 @@ struct BarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: Theme.Space.lg) {
                     ForEach(Array(model.clips.enumerated()), id: \.element.id) { i, c in
-                        CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history, mark: model.marked.firstIndex(of: c.id).map { $0 + 1 })
+                        CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history, mark: model.marked.firstIndex(of: c.id).map { $0 + 1 },
+                                 page: model.page(c), flip: { act(c, .flip($0)) })
+                            .onHover { over in if over { model.hovered = c.isStack ? c : nil } else if model.hovered?.id == c.id { model.hovered = nil } }
                             // Once cards are being picked, a click picks another instead of pasting.
                             .onTapGesture { act(c, model.marked.isEmpty && !NSEvent.modifierFlags.contains(.command) ? .use(.normal) : .mark) }
                             .contextMenu {
@@ -127,6 +131,7 @@ struct BarView: View {
                                 else if c.hasWords { Button("Paste Its Text") { act(c, .use(.plain)) } }
                                 Button(group ? "Copy \(model.marked.count) Together" : "Copy") { act(c, .use(.copy)) }
                                 if c.editable { Button("Edit…") { act(c, .edit) } }
+                                if c.isStack { Button("Expand into \(c.photos) Cards") { act(c, .separate) } }
                                 if !c.secret { Button(picked ? "Deselect" : "Select to Paste Together") { act(c, .mark) } }
                                 Divider()
                                 if !c.secret {
@@ -161,6 +166,8 @@ struct BarView: View {
 struct CardView: View {
     let clip: Clip, number: Int?, selected: Bool, history: History
     var mark: Int?      // its place among the cards picked to paste together
+    var page = 0        // the photo a stack is showing
+    var flip: (Int) -> Void = { _ in }
 
     var body: some View {
         let from = Source.of(clip.app)
@@ -199,7 +206,7 @@ struct CardView: View {
 
     private var footer: some View {
         HStack {
-            Text(clip.detail).lineLimit(1).truncationMode(.middle)
+            Text(clip.isStack ? "\(page + 1) of \(clip.photos)" : clip.detail).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: Theme.Space.xs)
             if clip.hasWords { Image(systemName: "text.viewfinder").help("Has text you can search for. ⇧Return pastes the text.").accessibilityLabel("Has text") }
             if let number { Text("⌘\(number)").accessibilityHidden(true) }
@@ -214,6 +221,8 @@ struct CardView: View {
                 Text("One paste with DweckPaste").font(Theme.Fonts.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .padding(Theme.Space.md)
+        } else if clip.isStack {
+            PhotoStack(clip: clip, page: page, history: history, selected: selected, flip: flip)
         } else if clip.kind == .image {
             if let i = history.thumb(clip.id).flatMap(NSImage.init(data:)) {
                 Image(nsImage: i).resizable().aspectRatio(contentMode: .fit)
@@ -259,6 +268,7 @@ struct CardView: View {
 
 struct PreviewView: View {
     let clip: Clip, image: NSImage?
+    var page = 0
     var body: some View {
         let from = Source.of(clip.app)
         VStack(alignment: .leading, spacing: Theme.Space.md) {
@@ -266,10 +276,12 @@ struct PreviewView: View {
                 if let i = from.icon { Image(nsImage: i).resizable().frame(width: Theme.Size.rowIcon, height: Theme.Size.rowIcon).accessibilityHidden(true) }
                 Text(clip.name ?? clip.kindName).font(Theme.Fonts.headline).lineLimit(1)
                 Spacer()
-                Text([from.name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Fonts.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text([from.name, clip.ago, clip.isStack ? "\(page + 1) of \(clip.photos)" : clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Fonts.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             if clip.secret { Text("Hidden until pasted with DweckPaste or expired.").foregroundStyle(.secondary) }
-            else if clip.link != nil {
+            else if clip.kind == .files, clip.isStack, clip.files.indices.contains(page) {
+                PhotoFile(url: clip.files[page], size: 1_400) { picture($0) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if clip.link != nil {
                 if let image { picture(image) }
                 if let t = clip.page, !t.isEmpty { Text(t).font(Theme.Fonts.title).lineLimit(2) }
                 Text(clip.text).foregroundStyle(.secondary).lineLimit(3)

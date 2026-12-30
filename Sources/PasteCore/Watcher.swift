@@ -158,18 +158,22 @@ private extension Clip {
             if let rtf { item.setData(rtf, forType: .rtf) }
             return [item]
         case .image:
-            guard let image else { return nil }
-            let item = NSPasteboardItem()
-            item.setData(image, forType: .png)
-            if let tiff = NSBitmapImageRep(data: image)?.tiffRepresentation(using: .lzw, factor: 0) {
-                item.setData(tiff, forType: .tiff)
+            guard image != nil else { return nil }
+            return images.map { image in
+                autoreleasepool {
+                    let item = NSPasteboardItem()
+                    item.setData(image, forType: .png)
+                    if let tiff = NSBitmapImageRep(data: image)?.tiffRepresentation(using: .lzw, factor: 0) {
+                        item.setData(tiff, forType: .tiff)
+                    }
+                    if mixed {
+                        let wrapper = FileWrapper(regularFileWithContents: image)
+                        wrapper.preferredFilename = "Picture.png"
+                        item.addRichText(NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper)))
+                    }
+                    return item
+                }
             }
-            if mixed {
-                let wrapper = FileWrapper(regularFileWithContents: image)
-                wrapper.preferredFilename = "Picture.png"
-                item.addRichText(NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper)))
-            }
-            return [item]
         case .files:
             guard !files.isEmpty else { return nil }
             if !mixed { return files.map { $0 as NSURL } }

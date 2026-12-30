@@ -35,6 +35,10 @@ final class Store {
         for (c, t) in [("kind", "INTEGER NOT NULL DEFAULT 0"), ("app", "TEXT"), ("pin", "INTEGER"), ("thumb", "BLOB"), ("data", "BLOB"), ("page", "TEXT"), ("name", "TEXT"), ("words", "TEXT"), ("files", "BLOB"), ("sensitive", "INTEGER NOT NULL DEFAULT 0")] where !have.contains(c) {
             guard exec("ALTER TABLE clips ADD COLUMN \(c) \(t)") else { throw failure() }
         }
+        // The second picture of a stack onward; the first is in `clips`, so older versions show that one. The trigger is
+        // kept in the file, so whatever removes a stack, in any version, removes all of it.
+        guard exec("CREATE TABLE IF NOT EXISTS pictures(clip INTEGER NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, thumb BLOB, UNIQUE(clip, n))"),
+              exec("CREATE TRIGGER IF NOT EXISTS clips_gone AFTER DELETE ON clips BEGIN DELETE FROM pictures WHERE clip = old.id; END") else { throw failure() }
         exec("CREATE INDEX IF NOT EXISTS clips_pin ON clips(pin) WHERE pin IS NOT NULL")
         // Finds the pictures still to be read without going through the whole history.
         exec("CREATE INDEX IF NOT EXISTS clips_unread ON clips(ord) WHERE kind = 1 AND words IS NULL")

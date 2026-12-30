@@ -348,6 +348,62 @@ do {
     sqlite3_close(db)
 }
 
+// Stacks: photos copied together
+do {
+    func png(_ w: Int) -> Data {
+        let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        return r.representation(using: .png, properties: [:])!
+    }
+    func write(_ d: [Data], _ t: NSPasteboard.PasteboardType = .png) { pb.clearContents(); pb.writeObjects(d.map { let i = NSPasteboardItem(); i.setData($0, forType: t); return i }) }
+    let f = dir.appendingPathComponent("stacks.db"), a = png(30), b = png(31), c = png(32)
+    var h: History? = History(file: f)
+    func extras() -> Int32 {
+        var db: OpaquePointer?, s: OpaquePointer?; sqlite3_open(f.path, &db); defer { sqlite3_finalize(s); sqlite3_close(db) }
+        sqlite3_prepare_v2(db, "SELECT count(*) FROM pictures", -1, &s, nil); sqlite3_step(s); return sqlite3_column_int(s, 0)
+    }
+    h!.add(Clip(text: "older"))
+    write([a, b, c]); yes("photos copied together are one card", h!.record(pb, app: "com.apple.Preview") && h!.count == 2)
+    let id = h!.latest!
+    check("the card knows how many", "\(h!.clips[0].kind) \(h!.clips[0].text) \(h!.clips[0].photos)", "image 3 pictures 3")
+    yes("the list doesn't load them", h!.search("")[0].images.isEmpty && h!.search("")[0].photos == 3)
+    h = nil; h = History(file: f)
+    yes("all kept, in order, after reopening", h!.clip(id: id)?.images == [a, b, c])
+    yes("each can be looked at alone", h!.picture(id, 0) == a && h!.picture(id, 2) == c && h!.picture(id, 3) == nil && h!.thumb(id, 1) != nil && h!.thumb(id, 1) != h!.thumb(id, 2))
+    write([a, b, c]); h!.record(pb, app: "com.apple.Preview"); yes("the same stack isn't kept twice", h!.count == 2)
+    write([a, c, b]); h!.record(pb); yes("another order is another stack", h!.count == 3); h!.delete(h!.latest!)
+    write([a]); h!.record(pb); yes("one of its photos alone is its own card", h!.count == 3 && h!.clips[0].photos == 1); h!.delete(h!.latest!)
+    write([a, Data("junk".utf8), b]); h!.record(pb); yes("a broken photo is left out", h!.clips[0].photos == 2)
+    check("deleting a stack takes its photos too", "\(extras()) \(h!.delete(h!.latest!)) \(extras())", "3 true 2")
+    let w = Watcher(pb, front: "x", history: h) { _ in .word }
+    yes("a stack pastes every photo in order", w.place(h!.clip(id: id)!) && pb.pasteboardItems?.compactMap { $0.data(forType: .png) } == [a, b, c] && w.current == id)
+
+    h!.add(Clip(text: "newer")); h!.add(Clip(text: "newest")); h!.setWords(id, "sign")
+    let ids = h!.separate(id)
+    check("expanding puts the photos where the stack was", h!.clips.map(\.text).joined(separator: ","), "newest,newer,Picture 30 × 20,Picture 31 × 20,Picture 32 × 20,older")
+    yes("nothing is lost or left behind", ids?.compactMap { h!.clip(id: $0)?.image } == [a, b, c] && extras() == 0 && h!.count == 6 && h!.clip(id: id) == nil && w.current == nil)
+    yes("they remember the app and are read again", h!.clip(id: ids![1])?.app == "com.apple.Preview" && h!.unread(9).count == 3)
+    yes("a single picture or text can't be expanded", h!.separate(ids![0]) == nil && h!.separate(h!.clips[0].id) == nil && h!.count == 6)
+    h!.add(Clip(text: "after")); yes("new copies still go on top", h!.clips[0].text == "after")
+
+    let s = History(file: nil); s.add(Clip(text: "pin one")); s.pin(s.latest!, true)
+    s.add(Clip(images: [a, b])!); s.rename(s.latest!, "Logos"); let named = s.latest!; s.add(Clip(text: "pin two")); s.pin(s.latest!, true)
+    _ = s.separate(named)
+    check("a pinned, named stack keeps its place and name", s.search("").map { $0.name ?? $0.text }.joined(separator: ","), "pin one,Logos 1,Logos 2,pin two")
+    let photos = ["a.jpg", "b.HEIC", "c.png"].map { URL(fileURLWithPath: "/x/" + $0) }
+    s.add(Clip(files: photos)); yes("several photo files are a stack", s.clip(id: s.latest!)!.photos == 3)
+    yes("other files aren't", !Clip(files: photos + [URL(fileURLWithPath: "/x/d.pdf")]).isStack && !Clip(files: [photos[0]]).isStack)
+    yes("and expand to a card for each file", s.separate(s.latest!)?.compactMap { s.clip(id: $0)?.files.first } == photos)
+
+    var db: OpaquePointer?
+    h!.add(Clip(images: [b, c])!); let stuck = h!.latest!, n = h!.count
+    sqlite3_open(f.path, &db); sqlite3_exec(db, "CREATE TRIGGER refuse BEFORE UPDATE OF name ON clips BEGIN SELECT RAISE(ABORT, 'no'); END", nil, nil, nil)
+    yes("a failed expansion changes nothing", h!.separate(stuck) == nil && h!.count == n && h!.clip(id: stuck)?.images == [b, c])
+    sqlite3_exec(db, "DROP TRIGGER refuse; CREATE TRIGGER refuse BEFORE INSERT ON pictures BEGIN SELECT RAISE(ABORT, 'no'); END", nil, nil, nil)
+    yes("a stack is saved whole or not at all", !h!.add(Clip(images: [c, a])!) && h!.count == n && h!.search("").count == n)
+    sqlite3_exec(db, "DROP TRIGGER refuse", nil, nil, nil); sqlite3_close(db)
+    yes("clearing removes every photo", h!.clear(pinnedToo: true) && extras() == 0)
+}
+
 // Pictures, files, colors, links, pins
 do {
     let f = dir.appendingPathComponent("media.db"), m = History(file: f)

@@ -20,16 +20,17 @@ final class PictureReader {
     func wake() {
         guard !busy, Prefs.d.bool(forKey: Key.pictureText) else { return }
         while let id = history.unread(failed.count + 1).first(where: { !failed.contains($0) }) {
-            guard let picture = history.clip(id: id)?.image else { failed.insert(id); continue }
-            read(picture, id: id)
+            guard let pictures = history.clip(id: id)?.images, !pictures.isEmpty else { failed.insert(id); continue }
+            read(pictures, id: id)
             return
         }
     }
 
-    private func read(_ picture: Data, id: Int64) {
+    private func read(_ pictures: [Data], id: Int64) {
         busy = true
         queue.async { [weak self] in
-            let words = PictureText.read(picture)
+            // A stack is found by the words in any of its pictures.
+            let words = pictures.map { p in autoreleasepool { PictureText.read(p) } }.filter { !$0.isEmpty }.joined(separator: "\n")
             DispatchQueue.main.async {
                 guard let self else { return }
                 if self.history.setWords(id, words) { self.done?() }

@@ -86,6 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bar.queue = { [weak self] ids in self?.pasteInOrder(ids) }
         simple.usual = { [weak self] after in self?.pasteUsual(after: after) }
         simple.escaped = { [weak self] in self?.stopStack() }
+        // Each new card has its own words to find.
+        bar.separated = { [weak self] in self?.reader.wake() }
         bar.settings = { [weak self] in self?.openSettings() }
         bar.edit = { [weak self] id in self?.editor.open(id) }
         editor.saved = { [weak self] id, paste in
@@ -119,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let copy = ProcessInfo.processInfo.environment["DWECK_UPDATE_TEST"] { updater.rehearse(copy) }
         if let dir = ProcessInfo.processInfo.environment["DWECK_UPDATE_SHOTS"] { SelfTest.update(self, item, dir) }
         if let dir = ProcessInfo.processInfo.environment["DWECK_PICTURES"] { DispatchQueue.main.async { Showcase.run(dir) } }
-        if let dir = ProcessInfo.processInfo.environment["DWECK_GALLERY"] { DispatchQueue.main.async { Showcase.gallery(dir) } }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_GALLERY"] { Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in Showcase.gallery(dir) } }     // not the main queue, which has to run for photo files to arrive
         if let dir = ProcessInfo.processInfo.environment["DWECK_GLASS"] { DispatchQueue.main.async { Showcase.glass(dir, dark: ProcessInfo.processInfo.environment["DWECK_DARK"] != nil) } }
         if let dir = ProcessInfo.processInfo.environment["DWECK_SETTINGS"] { DispatchQueue.main.async { let r = Showcase.settings(dir, rules: self.rules); for (n, s) in r.sizes { print(n, s) }; for n in r.unnamed { print("no name:", n) }; print("finished"); exit(0) } }
         #else
