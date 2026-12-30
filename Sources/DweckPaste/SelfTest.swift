@@ -60,6 +60,8 @@ enum SelfTest {
             add(Clip(text: "Launch plan\n- Draft the brief\n- Review with design\n- Book the room\n- Send invites by Friday"), "com.anthropic.claudefordesktop", 0)
             add(Clip(text: "sample one"), "com.microsoft.Word", 0); add(Clip(text: "sample two"), "com.tinyspeck.slackmacgap", 0)
             let start = h.count
+            let saved = (try? Data(contentsOf: Prefs.historyFile)) ?? Data()
+            check("history is saved, and can't be read where it lies", saved.count > 4000 && ["sample one", "Budget 2027", "SQLite format"].allSatisfy { saved.range(of: Data($0.utf8)) == nil })
 
             check("both shortcuts registered", app.hotKeys.count == 2)
             hot(); check("shortcut opens the bar", b.isVisible && b.holding && m.selected == 0)
@@ -176,6 +178,7 @@ enum SelfTest {
             sw.styleMask = [.titled, .closable]; sw.toolbarStyle = .preference; sw.isReleasedWhenClosed = false
             sw.setFrameOrigin(NSPoint(x: -9000, y: -9000)); sw.orderBack(nil)
             for i in 0..<4 { tabs.selectedTabViewItemIndex = i; wait(0.7); shot(sw.contentView!.superview!, "settings\(i)") }
+            try? FileManager.default.removeItem(at: Prefs.historyFile.deletingLastPathComponent())
             print("finished"); fflush(stdout); pb.releaseGlobally(); NSApp.terminate(nil)
         }
     }

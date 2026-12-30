@@ -144,7 +144,7 @@ struct HistoryTab: View {
                 Toggle("Keep copies that are only spaces or blank lines", isOn: $allowBlank)
                 Toggle(isOn: $save) {
                     Text("Save history to disk")
-                    Text("Stored on this Mac, unencrypted. Turning this off deletes the saved file.")
+                    Text("Stored on this Mac, encrypted. Turning this off deletes the saved file.")
                 }
             }
             if FileManager.default.fileExists(atPath: History.jumpcutFile.path) {

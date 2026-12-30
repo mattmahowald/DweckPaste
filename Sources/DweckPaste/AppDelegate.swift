@@ -5,7 +5,7 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let rules = Rules()
-    lazy var history = History(file: Prefs.historyFile, options: Prefs.history)
+    lazy var history = History(file: Prefs.historyFile, options: Prefs.history, keys: Prefs.keys)
     lazy var bar = Bar(history: history)
     lazy var simple = SimpleList(history: history)
     #if DEBUG
@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         RunLoop.main.add(t, forMode: .common)
         timer = t
         if !Prefs.d.bool(forKey: Key.welcomed), ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil, ProcessInfo.processInfo.environment["DWECK_PICTURES"] == nil { welcome() }
+        if ProcessInfo.processInfo.environment["DWECK_PICTURES"] == nil, let t = history.trouble { DispatchQueue.main.async { self.report(t) } }
         #if DEBUG
         if let dir = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] { SelfTest.run(self, dir) }
         if let dir = ProcessInfo.processInfo.environment["DWECK_PICTURES"] { DispatchQueue.main.async { Showcase.run(dir) } }
@@ -355,6 +356,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The saved history couldn't be used as it was. Nothing is ever deleted over this, so say where things stand.
+    private func report(_ t: History.Trouble) {
+        let a = NSAlert()
+        a.alertStyle = .warning
+        switch t {
+        case .unreadable(let kept):
+            a.messageText = "DweckPaste couldn’t open your saved history"
+            a.informativeText = "Its key is missing from your Keychain, or the file was damaged. A new history has been started. The old file is still on your Mac, named “\(kept.lastPathComponent)”, in case its key comes back."
+            a.addButton(withTitle: "OK"); a.addButton(withTitle: "Show File")
+        case .locked:
+            a.messageText = "DweckPaste can’t save your history right now"
+            a.informativeText = "macOS didn’t let DweckPaste use its key in your Keychain. Your saved history hasn’t been touched, but it can’t be shown, and new copies are kept only until you quit. To fix it, quit DweckPaste, open it again, and choose Always Allow if macOS asks."
+            a.addButton(withTitle: "OK")
+        case .stillPlain:
+            a.messageText = "Your older history isn’t encrypted yet"
+            a.informativeText = "DweckPaste couldn’t bring it over this time, so it is still saved the old way. It will try again the next time it opens."
+            a.addButton(withTitle: "OK")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertSecondButtonReturn, case .unreadable(let kept) = t { NSWorkspace.shared.activateFileViewerSelecting([kept]) }
     }
 
     /// Opened straight from the DMG, it would vanish when the disk is ejected and lose its permissions.
