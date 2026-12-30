@@ -1,36 +1,52 @@
 import AppKit
 
-/// Decides what belongs on the clipboard as copies happen and apps come to the front.
+/// Tracks the clipboard generation and the history item it belongs to, if any.
 public final class Watcher {
     private let pb: NSPasteboard
+    private let history: History?
     public let clip: ClipSession
     private let rule: (String?) -> Format
-    /// Called for each new copy, before anything is converted.
+    public var shouldRecord: () -> Bool = { true }
     public var onCopy: (() -> Void)?
-    /// Clean-ups for a paste into `front` of words that came from `origin`. None until the app says otherwise.
-    public var cleanups: (_ front: String?, _ origin: String?) -> Cleanups = { _, _ in .none }
-    public private(set) var front: String?      // active app
-    private var source: String?                 // app the current copy came from
-    private var origin: String?                 // app its words came from, which a remembered copy keeps
-    private var seen: Int
-    private var manual = false                  // chosen from the menu: keep until the next copy
-    public var paused = false { didSet { paused ? pause() : prepare() } }
+    public var cleanups: (String?) -> Cleanups = { _ in .none }
+    public private(set) var front: String?
+    public private(set) var current: Int64?
+    public private(set) var generation: Int
+    private var source: String?
+    private var protected = false
+    private var consumed = false
+    private var manual = false
+    public var paused = false { didSet { if paused { restoreNow(); manual = false } else { prepare() } } }
 
-    public init(_ pb: NSPasteboard = .general, front: String?, rule: @escaping (String?) -> Format) {
-        self.pb = pb; self.front = front; self.rule = rule
-        clip = ClipSession(pb); seen = pb.changeCount
+    public init(_ pb: NSPasteboard = .general, front: String?, history: History? = nil, rule: @escaping (String?) -> Format) {
+        self.pb = pb; self.front = front; self.rule = rule; self.history = history
+        clip = ClipSession(pb); generation = pb.changeCount
+        history?.removed = { [weak self] id in
+            guard let self, current == id else { return }
+            current = nil
+            if id < 0 { forget(ifUnchangedSince: generation) }
+        }
     }
 
+    private static let office: Set<String> = ["com.microsoft.word", "com.microsoft.excel", "com.microsoft.powerpoint",
+                                              "com.microsoft.outlook", "com.microsoft.onenote"]
     public var converted: Bool { clip.changed }
 
     public func noticeCopy() {
-        guard pb.changeCount != seen else { return }
-        seen = pb.changeCount
-        if !clip.isOurs { source = front; origin = front; manual = false; onCopy?() }
+        let n = pb.changeCount
+        guard n != generation else { return }
+        if let id = current, id < 0, pb.string(forType: .string)?.isEmpty ?? true { history?.delete(id) }
+        generation = n
+        clip.discard()
+        source = front; manual = false; consumed = false; current = nil
+        let sensitive = History.isSensitive(pb, app: front)
+        protected = sensitive || Self.office.contains(front?.lowercased() ?? "")
+        if let history, shouldRecord(), history.record(pb, app: front, secret: sensitive) { current = history.latest }
+        onCopy?()
     }
 
     public func activated(_ id: String?) {
-        noticeCopy()            // a copy made just before switching still belongs to the previous app
+        noticeCopy()            // A copy made just before switching belongs to the previous app.
         front = id
         prepare()
     }
@@ -39,56 +55,82 @@ public final class Watcher {
 
     private func prepare() {
         noticeCopy()
-        guard !paused, !manual else { return }
-        // Pasting back where it came from needs no help.
-        if front == source { clip.apply(.original) } else { clip.apply(rule(front), cleanups: cleanups(front, origin)) }
-        seen = pb.changeCount
+        guard !paused, !manual, !protected else { return }
+        let returning = front == source
+        clip.apply(returning ? .original : rule(front), cleanups: returning ? .none : cleanups(front), ifUnchangedSince: generation)
+        if clip.isOurs { generation = clip.ownCount }
     }
 
     @discardableResult
     public func convertNow(_ f: Format) -> Bool {
         noticeCopy()
-        manual = clip.apply(f, cleanups: cleanups(front, origin))
-        seen = pb.changeCount
+        guard !protected else { return false }
+        manual = clip.apply(f, cleanups: cleanups(front), ifUnchangedSince: generation)
+        if clip.isOurs { generation = clip.ownCount }
         return manual
     }
 
-    /// Puts a remembered copy on the clipboard, in the right format for the app in front.
-    /// `plain` leaves out all formatting and isn't converted.
-    public func place(_ c: Clip, plain: Bool = false) {
-        pb.clearContents()
-        if c.kind == .files, !plain { pb.writeObjects(c.files.map { $0 as NSURL }) }
+    /// Puts a remembered copy on the clipboard. A plain paste skips formatting and clean-ups.
+    @discardableResult
+    public func place(_ c: Clip, plain: Bool = false) -> Bool {
+        let before = pb.changeCount
+        let objects: [NSPasteboardWriting]
+        let sensitive = c.secret || c.sensitive || History.passwordApps.contains(c.app ?? "")
+        if c.kind == .files, !plain { objects = c.files.map { $0 as NSURL } }
         else {
             let i = NSPasteboardItem()
             if let d = c.image {
                 i.setData(d, forType: .png)
-                if let t = NSBitmapImageRep(data: d)?.tiffRepresentation(using: .lzw, factor: 0) { i.setData(t, forType: .tiff) }     // older apps want this
+                if let t = NSBitmapImageRep(data: d)?.tiffRepresentation(using: .lzw, factor: 0) { i.setData(t, forType: .tiff) }
             } else {
                 i.setString(c.text, forType: .string)
-                if c.secret { i.setData(Data(), forType: ClipSession.concealed) }    // other clipboard apps leave these alone
+                if sensitive { i.setData(Data(), forType: ClipSession.concealed) }
                 if !plain, let h = c.html { i.setData(h, forType: .html) }
                 if !plain, let r = c.rtf { i.setData(r, forType: .rtf) }
             }
-            pb.writeObjects([i])
+            objects = [i]
         }
-        seen = pb.changeCount
-        source = nil; origin = c.app; manual = plain
-        prepare()
-    }
-
-    /// Empties the clipboard if it still holds `text`, in either form.
-    public func forget(_ text: String) {
-        guard clip.isOurs || pb.string(forType: .string) == text else { return }
+        guard pb.changeCount == before else { return false }
+        let cleared = pb.clearContents()
+        guard pb.changeCount == cleared, pb.writeObjects(objects) else { return false }
         clip.discard()
-        pb.clearContents()
-        seen = pb.changeCount
+        generation = pb.changeCount
+        current = c.id == 0 ? nil : c.id
+        source = nil; manual = plain; consumed = false
+        protected = sensitive || Self.office.contains(c.app?.lowercased() ?? "")
+        let placed = generation
+        prepare()
+        return generation == placed || clip.isOurs
     }
 
-    public var changeCount: Int { pb.changeCount }
-    /// Empties the clipboard unless something else has been copied since.
-    public func forget(ifUnchangedSince n: Int) { if pb.changeCount == n { forgetAll() } }
-    public func forgetAll() { clip.discard(); pb.clearContents(); seen = pb.changeCount }
+    public func canPaste(_ n: Int) -> Bool { !consumed && generation == n && pb.changeCount == n }
 
-    public func restoreNow() { clip.restore(); seen = pb.changeCount; manual = true }
-    private func pause() { clip.restore(); seen = pb.changeCount; manual = false }
+    /// Leave the bytes available to the destination for a moment, but refuse another dispatch.
+    public func consumeSecret() -> Bool {
+        guard let id = current, id < 0, canPaste(generation) else { return false }
+        consumed = true; current = nil
+        history?.delete(id)
+        return true
+    }
+
+    public func clearHistory(pinnedToo: Bool) -> Bool {
+        guard let history else { return false }
+        noticeCopy()
+        let removed = current.flatMap { history.clip(id: $0) }.map { pinnedToo || !$0.pinned } ?? false
+        guard history.clear(pinnedToo: pinnedToo) else { return false }
+        if removed { forget(ifUnchangedSince: generation) }
+        return true
+    }
+
+    public func forget(ifUnchangedSince n: Int) {
+        guard generation == n, pb.changeCount == n else { return }
+        generation = pb.clearContents()
+        clip.discard(); current = nil; consumed = false
+    }
+
+    public func restoreNow() {
+        clip.restore()
+        if clip.isOurs { generation = clip.ownCount }
+        manual = true
+    }
 }

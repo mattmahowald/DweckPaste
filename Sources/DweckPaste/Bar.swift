@@ -286,7 +286,10 @@ extension NSPanel {
         if let f = contentView.flatMap(field) { if !(firstResponder is NSTextView) { makeFirstResponder(f) } }
         else if tries > 0 { DispatchQueue.main.async { [weak self] in self?.focusSearch(tries - 1) } }
     }
-    func pasteIntoSearch() { (firstResponder as? NSTextView)?.pasteAsPlainText(nil) }
+    func pasteIntoSearch(from pb: NSPasteboard) {
+        guard let t = firstResponder as? NSTextView, let text = pb.string(forType: .string) else { return }
+        t.insertText(text, replacementRange: t.selectedRange())
+    }
     /// There is no menu bar to supply the usual editing keys.
     func editSearch(_ letter: String) -> Bool {
         guard let t = firstResponder as? NSTextView else { return false }

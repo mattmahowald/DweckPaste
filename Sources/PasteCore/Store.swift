@@ -32,7 +32,7 @@ final class Store {
         // Added in 0.1.3, 0.1.5 and, after that, `name` for snippets and `words` for picture text. Older versions ignore these, so going back still works.
         var have = Set<String>()
         guard run("SELECT name FROM pragma_table_info('clips')", row: { have.insert(Self.text($0, 0)) }) else { throw failure() }
-        for (c, t) in [("kind", "INTEGER NOT NULL DEFAULT 0"), ("app", "TEXT"), ("pin", "INTEGER"), ("thumb", "BLOB"), ("data", "BLOB"), ("page", "TEXT"), ("name", "TEXT"), ("words", "TEXT"), ("files", "BLOB")] where !have.contains(c) {
+        for (c, t) in [("kind", "INTEGER NOT NULL DEFAULT 0"), ("app", "TEXT"), ("pin", "INTEGER"), ("thumb", "BLOB"), ("data", "BLOB"), ("page", "TEXT"), ("name", "TEXT"), ("words", "TEXT"), ("files", "BLOB"), ("sensitive", "INTEGER NOT NULL DEFAULT 0")] where !have.contains(c) {
             guard exec("ALTER TABLE clips ADD COLUMN \(c) \(t)") else { throw failure() }
         }
         exec("CREATE INDEX IF NOT EXISTS clips_pin ON clips(pin) WHERE pin IS NOT NULL")

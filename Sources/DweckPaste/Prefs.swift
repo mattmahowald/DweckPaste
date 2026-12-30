@@ -27,7 +27,11 @@ enum MenuClicks: String, CaseIterable {
 }
 
 enum Prefs {
+    #if DEBUG
+    static let d = AppDelegate.staged ? UserDefaults(suiteName: "local.dweckpaste." + UUID().uuidString)! : .standard
+    #else
     static let d = UserDefaults.standard
+    #endif
     static let defaults: [String: Any] = [
         Key.wraps: false, Key.newestFirst: true, Key.panelPastes: true, Key.menuPastes: true,
         Key.menuClicks: MenuClicks.rightOptionsShiftSwaps.rawValue, Key.moveUsed: false, Key.keep: 0, Key.display: 10,
@@ -42,8 +46,6 @@ enum Prefs {
         d.removeObject(forKey: Key.ignoreSensitive)
         if d.bool(forKey: Key.sticky) { d.set(Release.never.rawValue, forKey: Key.release); d.removeObject(forKey: Key.sticky) }    // its name before 0.1.3
     }
-    /// Everything copied in these is treated as a password, marked or not.
-    static let passwordApps: Set<String> = ["com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password"]
     /// With ⌘V as the shortcut, a quick press has to paste.
     static var release: Release {
         let r = Release(rawValue: d.string(forKey: Key.release) ?? "") ?? .moved

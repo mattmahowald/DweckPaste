@@ -156,6 +156,83 @@ w.activated("slack"); put([.string: "- e"]); w.activated("word"); w.paused = tru
 w.activated("claude"); w.activated("word"); check("paused stays off", now(), "original")
 w.paused = false; check("resume", now(), "word")
 
+// Deletion, consumption, expiry and clearing all refer to the same clipboard generation.
+do {
+    let history = History(file: nil)
+    history.options.passwords = .once
+    let watcher = Watcher(pb, front: "source", history: history, rule: rulesFor)
+    func secret(_ t: String) -> Int64 {
+        put([.string: t, .init("org.nspasteboard.ConcealedType"): ""])
+        watcher.noticeCopy()
+        return watcher.current!
+    }
+    let removed = secret("deleted")
+    history.delete(removed)
+    yes("deleting current password clears board", pb.string(forType: .string) == nil)
+    let used = secret("once")
+    let ticket = watcher.generation
+    yes("one dispatch consumes password", watcher.consumeSecret() && history.clip(id: used) == nil)
+    yes("a second dispatch is blocked before wipe", !watcher.canPaste(ticket) && pb.string(forType: .string) == "once")
+    put([.string: "replacement"])
+    watcher.forget(ifUnchangedSince: ticket)
+    yes("new copy cancels dispatch and survives wipe", !watcher.canPaste(ticket) && pb.string(forType: .string) == "replacement")
+    _ = secret("expired"); put([.string: "fresh"])
+    _ = history.expireSecrets(olderThan: -1)
+    yes("expiry leaves newer copy alone", pb.string(forType: .string) == "fresh")
+    watcher.noticeCopy()
+    let pinned = watcher.current!
+    history.pin(pinned, true)
+    put([.string: "older"]); watcher.noticeCopy(); let older = watcher.current!
+    put([.string: "latest"]); watcher.noticeCopy()
+    watcher.place(history.clip(id: older)!)
+    yes("clear removes older recalled copy", watcher.clearHistory(pinnedToo: false) && pb.string(forType: .string) == nil)
+    watcher.place(history.clip(id: pinned)!)
+    yes("clear preserves current pin", watcher.clearHistory(pinnedToo: false) && pb.string(forType: .string) == "fresh")
+    watcher.shouldRecord = { false }
+    put([.string: "skipped"])
+    yes("clear preserves skipped copy", watcher.clearHistory(pinnedToo: true) && pb.string(forType: .string) == "skipped")
+}
+
+// A later writer must win even when a pasteboard provider changes the copy mid-read.
+do {
+    final class Writer: NSObject, NSPasteboardItemDataProvider {
+        func pasteboard(_ board: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+            put([.string: "newer"])
+            item.setString("data", forType: type)
+        }
+    }
+    let provider = Writer(), item = NSPasteboardItem()
+    item.setString("- old", forType: .string)
+    item.setDataProvider(provider, forTypes: [.init("check.lazy")])
+    let watcher = Watcher(pb, front: "source", rule: rulesFor)
+    var notices = 0
+    watcher.onCopy = { notices += 1 }
+    pb.clearContents(); pb.writeObjects([item]); watcher.activated("word")
+    yes("new copy during formatting wins", pb.string(forType: .string) == "newer")
+    watcher.noticeCopy()
+    yes("new copy is noticed on the next poll", notices == 2)
+    withExtendedLifetime(provider) {}
+}
+for source in ["com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password", "com.microsoft.Word", "com.microsoft.Excel", "com.microsoft.Powerpoint"] {
+    let watcher = Watcher(pb, front: source, rule: rulesFor)
+    watcher.cleanups = { _ in .standard }
+    let raw = "k**ab**7\u{a0}x"
+    put([.string: raw]); watcher.activated("word")
+    yes("protected source \(source)", !watcher.convertNow(.rich) && pb.string(forType: .string) == raw)
+    var saved = Clip(text: raw); saved.app = source; watcher.place(saved)
+    yes("protected recall \(source)", pb.string(forType: .string) == raw)
+}
+for type in ["PasswordPboardType", "org.nspasteboard.ConcealedType", "com.agilebits.onepassword"] {
+    let watcher = Watcher(pb, front: "source", rule: rulesFor)
+    let raw = "k**ab**7"
+    put([.string: raw, .init(type): ""]); watcher.activated("word")
+    yes("protected marker \(type)", !watcher.convertNow(.rich) && pb.string(forType: .string) == raw)
+    let saved = History(file: nil); saved.options.passwords = .always
+    put([.string: raw, .init(type): ""]); saved.record(pb)
+    watcher.place(saved.clip(id: saved.latest!)!)
+    yes("protected opt-in recall \(type)", pb.string(forType: .string) == raw)
+}
+
 // History
 let hf = FileManager.default.temporaryDirectory.appendingPathComponent("dweck-\(getpid())/history.db")
 extension History { var clips: [Clip] { recent(1_000_000) } }
@@ -309,7 +386,7 @@ do {
     yes("never on disk", !["", "-journal", "-wal"].contains { (try? Data(contentsOf: URL(fileURLWithPath: f.path + $0)))?.range(of: Data("hunter2".utf8)) != nil })
     let wp = Watcher(pb, front: "word") { _ in .word }
     wp.place(p.clip(id: id)!); yes("goes back marked as a password", pb.string(forType: .string) == "hunter2-UNIQUE" && pb.types!.contains(.init("org.nspasteboard.ConcealedType")))
-    let n = wp.changeCount; wp.forget(ifUnchangedSince: n - 1); yes("newer copy is left alone", pb.string(forType: .string) != nil)
+    let n = wp.generation; wp.forget(ifUnchangedSince: n - 1); yes("newer copy is left alone", pb.string(forType: .string) != nil)
     wp.forget(ifUnchangedSince: n); p.delete(id); yes("gone after use", pb.string(forType: .string) == nil && names() == "after,before" && !p.isSecret(id))
     put([.string: "plainpw"]); p.record(pb, secret: true); yes("password app without a mark", p.isSecret(p.latest))
     yes("not old enough", p.expireSecrets(olderThan: 60).isEmpty); check("expires", "\(p.expireSecrets(olderThan: -1).count) \(names())", "1 after,before")
@@ -464,7 +541,7 @@ w.activated("word"); copies = 0; w.place(Clip(text: "- a\n- b")); check("old cop
 w.activated("terminal"); check("old copy raw elsewhere", pb.string(forType: .string)!, "- a\n- b")
 check("placing is not a new copy", "\(copies)", "0")
 put([.string: "- z"]); w.activated("word"); check("real copy counted once", "\(copies)", "1")
-w.forget("- z"); yes("forget empties clipboard", pb.string(forType: .string) == nil && !w.converted)
+w.forget(ifUnchangedSince: w.generation); yes("forget empties clipboard", pb.string(forType: .string) == nil && !w.converted)
 w.activated("slack"); w.activated("word"); yes("stays empty", pb.string(forType: .string) == nil)
 // Pasting in order, and several copies as one
 do {
@@ -572,7 +649,7 @@ func cput(_ d: [NSPasteboard.PasteboardType: String]) { cpb.clearContents(); for
 func ctext() -> String { cpb.string(forType: .string) ?? "nil" }
 var tidyWith = Cleanups.standard
 let cw = Watcher(cpb, front: "chat") { ["word": .word, "notes": .markdown][$0 ?? ""] ?? .original }
-cw.cleanups = { _, origin in origin == "passwords" ? .none : tidyWith }
+cw.cleanups = { _ in tidyWith }
 let dirty = "See\u{A0}https://x.org/?utm_source=a\u{200B}"
 cput([.string: dirty]); cw.activated("terminal"); check("tidied for an app without a rule", ctext(), "See https://x.org/"); yes("counts as changed", cw.converted && cw.clip.current == .original)
 cw.activated("chat"); check("exact again where it was copied", ctext(), dirty); yes("and not marked as changed", !cw.converted)
@@ -584,7 +661,7 @@ tidyWith = .none; cw.activated("mail"); check("none asked, exact copy", ctext(),
 cput([.string: "a\u{A0}b", .html: "<p>a&nbsp;<b>b</b></p>", .rtf: "{\\rtf1 a b}"]); cw.activated("terminal")
 yes("rich copy keeps its formatting", ctext() == "a b" && cpb.string(forType: .html) == "<p>a <b>b</b></p>" && cpb.string(forType: .rtf) == "{\\rtf1 a b}")
 cput([.string: "pw\u{A0}1\u{200B}", .init("org.nspasteboard.ConcealedType"): ""]); cw.activated("mail"); yes("password untouched", ctext() == "pw\u{A0}1\u{200B}" && !cw.converted)
-cw.activated("passwords"); cput([.string: "pw\u{A0}2"]); cw.noticeCopy(); cw.activated("terminal"); check("password app's copy untouched", ctext(), "pw\u{A0}2")
+cw.activated("com.apple.Passwords"); cput([.string: "pw\u{A0}2"]); cw.noticeCopy(); cw.activated("terminal"); check("password app's copy untouched", ctext(), "pw\u{A0}2")
 cw.activated("chat"); cput([.string: "x\u{A0}y", .html: "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><p>x&nbsp;y</p>"]); cw.activated("terminal"); check("office copy untouched", ctext(), "x\u{A0}y")
 cput([.string: "/tmp/a\u{A0}b", .fileURL: "file:///tmp/a%C2%A0b"]); cw.activated("mail"); check("file untouched", ctext(), "/tmp/a\u{A0}b")
 cput([.string: "https://x.org/?utm_source=a", .png: "not really a picture"]); cw.activated("terminal"); check("picture untouched", ctext(), "https://x.org/?utm_source=a")
@@ -592,7 +669,7 @@ var kept = Clip(text: "old\u{A0}copy https://x.org/?gclid=1"); kept.app = "chat"
 cw.place(kept); check("remembered copy tidied as it is pasted", ctext(), "old copy https://x.org/"); check("the remembered copy itself is as copied", kept.text, "old\u{A0}copy https://x.org/?gclid=1")
 cw.place(kept, plain: true); check("plain paste is exact", ctext(), kept.text)
 var pw = Clip(text: "pw\u{A0}3"); pw.secret = true; cw.place(pw); check("remembered password untouched", ctext(), "pw\u{A0}3")
-kept.app = "passwords"; cw.place(kept); check("so is anything from a password app", ctext(), kept.text)
+kept.app = "com.apple.Passwords"; cw.place(kept); check("so is anything from a password app", ctext(), kept.text)
 let ch = History(file: nil); cw.activated("chat"); cput([.string: dirty]); cw.noticeCopy(); ch.record(cpb); cw.activated("terminal")
 yes("history keeps what was copied, and skips the tidied version", ctext() != dirty && !ch.record(cpb) && ch.recent(9).map(\.text) == [dirty])
 cpb.releaseGlobally()

@@ -16,14 +16,14 @@ struct Shortcut: Equatable {
     var stored: [String: Any] { ["code": code, "flags": Int(flags.rawValue), "key": key] }
     /// Nil when the user cleared the shortcut.
     static func saved(_ key: String) -> Shortcut? {
-        guard let s = UserDefaults.standard.dictionary(forKey: key), let c = s["code"] as? Int, c >= 0,
+        guard let s = Prefs.d.dictionary(forKey: key), let c = s["code"] as? Int, c >= 0,
               let f = s["flags"] as? Int, let k = s["key"] as? String else { return nil }
         return Shortcut(code: c, flags: .init(rawValue: UInt(f)), key: k)
     }
     static func save(_ s: Shortcut?, _ key: String) {
         // One set of keys can't do both jobs.
         if let s { for k in Key.shortcuts where k != key && saved(k) == s { save(nil, k) } }
-        UserDefaults.standard.set(s?.stored ?? ["code": -1], forKey: key)
+        Prefs.d.set(s?.stored ?? ["code": -1], forKey: key)
     }
 
     var label: String {
@@ -44,6 +44,12 @@ struct Shortcut: Equatable {
 
 /// A system-wide shortcut. Needs no permission.
 final class HotKey {
+    static var unavailable = Set<String>() {
+        didSet { NotificationCenter.default.post(name: .shortcutAvailability, object: nil) }
+    }
+    #if DEBUG
+    static var refuse: Shortcut?
+    #endif
     private var ref: EventHotKeyRef?
     private static var actions: [UInt32: () -> Void] = [:]
     private static var installed = false
@@ -54,13 +60,20 @@ final class HotKey {
         id = Self.next; Self.next += 1
         if !Self.installed {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, e, _ in
+            guard InstallEventHandler(GetApplicationEventTarget(), { _, e, _ in
                 var k = EventHotKeyID()
                 GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &k)
                 HotKey.actions[k.id]?(); return noErr
-            }, 1, &spec, nil, nil)
+            }, 1, &spec, nil, nil) == noErr else { return nil }
             Self.installed = true
         }
+        #if DEBUG
+        if AppDelegate.staged {
+            guard s != Self.refuse else { return nil }
+            Self.actions[id] = action
+            return
+        }
+        #endif
         guard RegisterEventHotKey(UInt32(s.code), s.carbon, EventHotKeyID(signature: 0x4457_504B, id: id), GetApplicationEventTarget(), 0, &ref) == noErr else { return nil }
         Self.actions[id] = action
     }
@@ -80,7 +93,11 @@ enum Held {
 enum Keyboard {
     /// Both can be replaced by the self-test, which must never press keys in whatever app is in front.
     static var trusted: () -> Bool = { AXIsProcessTrusted() }
-    static var press: () -> Void = pressPaste
+    static var press: (pid_t) -> Bool = pressPaste
+    static var destination: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    static var schedule: (Double, @escaping () -> Void) -> Void = { delay, paste in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: paste)
+    }
     static var canPaste: Bool { trusted() }
     static func askForPermission() {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
@@ -91,16 +108,14 @@ enum Keyboard {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 
-    /// Presses ⌘V in the app in front.
-    static func paste() { press() }
-    private static func pressPaste() {
+    /// Send directly to the chosen process so the global shortcuts can stay registered.
+    private static func pressPaste(_ pid: pid_t) -> Bool {
         let src = CGEventSource(stateID: .combinedSessionState)
         let code = keyCode(for: "v") ?? CGKeyCode(kVK_ANSI_V)
-        for down in [true, false] {
-            let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)
-            e?.flags = .maskCommand
-            e?.post(tap: .cgAnnotatedSessionEventTap)
-        }
+        guard let down = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: false) else { return false }
+        for e in [down, up] { e.flags = .maskCommand; e.postToPid(pid) }
+        return true
     }
 
     /// Finds the key that types `c` with ⌘ held, on any keyboard layout.
@@ -121,11 +136,15 @@ enum Keyboard {
     }
 }
 
-extension Notification.Name { static let recordingShortcut = Notification.Name("recordingShortcut") }
+extension Notification.Name {
+    static let recordingShortcut = Notification.Name("recordingShortcut")
+    static let shortcutAvailability = Notification.Name("shortcutAvailability")
+}
 
 /// Click, then press the new shortcut. A standard button, so it looks right on every macOS.
 struct ShortcutField: View {
     let key: String, name: String
+    @State private var unavailable = HotKey.unavailable
     @State private var shown: Shortcut?
     @State private var monitor: Any?
     init(_ key: String, _ name: String) { self.key = key; self.name = name; _shown = State(initialValue: Shortcut.saved(key)) }
@@ -133,6 +152,9 @@ struct ShortcutField: View {
     var body: some View {
         let recording = monitor != nil
         HStack(spacing: 6) {
+            if unavailable.contains(key), !recording {
+                Label("In use", systemImage: "exclamationmark.triangle").help("Couldn’t register this shortcut. Try a different combination.")
+            }
             if shown != nil && !recording {
                 Button { Shortcut.save(nil, key); shown = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.borderless)
@@ -150,6 +172,7 @@ struct ShortcutField: View {
             .accessibilityHint("Records a new shortcut")
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in shown = Shortcut.saved(key) }
+        .onReceive(NotificationCenter.default.publisher(for: .shortcutAvailability)) { _ in unavailable = HotKey.unavailable }
         .onDisappear { stop() }
     }
 

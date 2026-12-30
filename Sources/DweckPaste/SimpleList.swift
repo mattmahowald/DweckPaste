@@ -78,7 +78,7 @@ final class SimpleList: NSPanel {
     private func stop() { timer?.invalidate(); timer = nil; claimed = []; holding = false }
     func cancel() { stop(); model.searching = false; if isVisible { orderOut(nil) } }
     private func escape() { cancel(); escaped?() }
-    private func finish() {
+    func finish() {
         guard holding || model.searching else { return }
         if model.searching, model.clip == nil { NSSound.beep(); return }
         let shown = isVisible, id = moved ? model.clip?.id : nil

@@ -8,7 +8,10 @@ import SwiftUI
 enum SelfTest {
     static func run(_ app: AppDelegate, _ dir: String) {
         func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+        var failures = 0, checks = 0
         func check(_ n: String, _ ok: Bool) {
+            checks += 1
+            if !ok { failures += 1 }
             print(ok ? "ok   \(n)" : "FAIL \(n)  [clipboard \(app.pb.string(forType: .string)?.prefix(30) ?? "empty"), list \(app.simple.isVisible) \(app.simple.holding), cards \(app.bar.isVisible) \(app.bar.holding), key window \(NSApp.keyWindow?.title ?? "none")]"); fflush(stdout)
         }
         func shot(_ v: NSView, _ n: String, dark: Bool = false) {
@@ -27,7 +30,7 @@ enum SelfTest {
         }
         // A timer, not the main queue: work the app queues there has to run while this waits.
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { _ in
-            let b = app.bar, m = b.model, h = app.history, pb = app.pb, d = UserDefaults.standard
+            let b = app.bar, m = b.model, h = app.history, pb = app.pb, d = Prefs.d
             func hot(_ k: String = Key.shortcut) {        // the same event macOS sends for the registered shortcut
                 var e: EventRef?, id = EventHotKeyID(signature: 0, id: app.hotKeys[k]?.id ?? 0)
                 CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kEventHotKeyPressed), 0, 0, &e)
@@ -39,7 +42,7 @@ enum SelfTest {
                                              characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: UInt16(c))!)
                 wait(0.05)
             }
-            func copy(_ s: String) { pb.clearContents(); pb.setString(s, forType: .string); wait(0.6) }
+            func copy(_ s: String) { pb.clearContents(); pb.setString(s, forType: .string); app.watcher.noticeCopy() }
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
             // Someone using the Mac meanwhile closes the panels, which is right but upsets the checks.
             NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { n in
@@ -101,11 +104,22 @@ enum SelfTest {
             let items = app.menu(options: false).items, all = items.firstIndex { $0.title == "Show All…" }!
             check("a line between the copies and the actions", items[all - 1].isSeparatorItem && all - 1 == min(h.count, d.integer(forKey: Key.display)))
             let mine = Shortcut.saved(Key.simple)
-            Shortcut.save(.paste, Key.simple); wait(0.8)
+            Keyboard.trusted = { false }
+            Shortcut.save(.paste, Key.simple); wait(0.4)
             check("⌘V left alone without permission", app.hotKeys[Key.simple] == nil && app.hotKeys[Key.shortcut] != nil)
-            Shortcut.save(mine, Key.simple); wait(0.8); check("other shortcut back", app.hotKeys.count == 2)
+            Keyboard.trusted = { true }
+            Shortcut.save(mine, Key.simple); wait(0.4); check("other shortcut back", app.hotKeys.count == 2)
             let cards = Shortcut.saved(Key.shortcut); Shortcut.save(cards, Key.simple); check("one set of keys, one job", Shortcut.saved(Key.shortcut) == nil)
             Shortcut.save(mine, Key.simple); Shortcut.save(cards, Key.shortcut); wait(0.8); check("both back again", app.hotKeys.count == 2)
+
+            Shortcut.save(nil, Key.simple); wait(0.1); app.toggleStack()
+            check("no queue without a simple shortcut", !app.stack.active)
+            HotKey.refuse = mine
+            Shortcut.save(mine, Key.simple); wait(0.1)
+            check("failed registration is visible", app.hotKeys[Key.simple] == nil && HotKey.unavailable.contains(Key.simple))
+            HotKey.refuse = nil
+            app.retryShortcuts()
+            check("registration recovers", app.hotKeys[Key.simple] != nil && HotKey.unavailable.isEmpty)
 
             // The simple list. Nothing holds the keys down here, so the list closes by itself as if they were let go.
             let l = app.simple
@@ -143,7 +157,7 @@ enum SelfTest {
             hot(Key.simple); l.search(); wait(0.2); check("search opens before the list has appeared", l.isVisible && l.model.searching && l.model.query.isEmpty)
             for c in "zzzz" { lkey(0, String(c)) }; lkey(kVK_Return, "\r"); check("no match, nothing picked", l.isVisible && l.model.clips.isEmpty)
             pb.clearContents(); pb.setString("other plum", forType: .string); wait(0.6)
-            lkey(kVK_ANSI_A, "a", .command); hot(Key.simple); wait(0.05); check("the paste shortcut pastes into the search", l.isVisible && (l.model.query != "zzzz" || NSPasteboard.general.string(forType: .string) == nil))      // text fields paste from the real clipboard
+            lkey(kVK_ANSI_A, "a", .command); hot(Key.simple); wait(0.05); check("the paste shortcut pastes into the search", l.isVisible && l.model.query == "other plum")
             lkey(kVK_Escape, "\u{1b}"); check("escape closes the search", !l.isVisible && !l.model.searching && pb.string(forType: .string) == "other plum")
             hot(Key.simple); wait(0.1); check("and pasting works again after", usual == before2 + 1); l.usual = real
 
@@ -190,20 +204,48 @@ enum SelfTest {
 
             // Passwords
             func secret(_ t: String) { let i = NSPasteboardItem(); i.setString(t, forType: .string); i.setData(Data(), forType: .init("org.nspasteboard.ConcealedType")); pb.clearContents(); pb.writeObjects([i]); wait(0.6) }
+            var dispatched: [String] = []
+            Keyboard.press = { _ in dispatched.append(pb.string(forType: .string) ?? ""); return true }
             secret("pa55-one"); hot(); wait(0.3)
             check("password is a card without its text", m.clips.contains { $0.secret && $0.title == "Password" && $0.text.isEmpty } && !m.clips.contains { $0.text.contains("pa55") }); b.hide()
             check("not in the menu either", app.menu(options: true).items.allSatisfy { !($0.toolTip ?? "").contains("pa55") && !$0.title.contains("pa55") } && app.menu(options: false).items[0].title == "Password")
-            app.pasted(after: 0); check("one paste takes it out of the history", !h.search("").contains { $0.secret }); check("the app gets time to read it", pb.string(forType: .string) == "pa55-one")
+            app.pressPaste(after: 0); check("one paste takes it out of the history", !h.search("").contains { $0.secret }); check("the app gets time to read it", pb.string(forType: .string) == "pa55-one")
+            app.pressPaste(after: 0)
+            check("rapid dispatch cannot reuse a password", dispatched == ["pa55-one"])
             wait(1.1); check("then it leaves the clipboard", pb.string(forType: .string) == nil)
             secret("pa55-two"); copy("ordinary"); hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.secret }!; key(kVK_Return, "\r")
-            check("an older password can be chosen", pb.string(forType: .string) == "pa55-two"); app.pasted(after: 0); copy("newer"); wait(0.8); check("a newer copy survives the clean-up", pb.string(forType: .string) == "newer")
+            check("an older password can be chosen", pb.string(forType: .string) == "pa55-two"); app.pressPaste(after: 0); copy("newer"); wait(0.8); check("a newer copy survives the clean-up", pb.string(forType: .string) == "newer")
             secret("pa55-three"); pb.clearContents(); wait(0.6); check("cleared by its manager, gone here", !h.search("").contains { $0.secret })
             secret("pa55-four"); app.dropOldPasswords(olderThan: 0); check("unused passwords expire", !h.search("").contains { $0.secret } && pb.string(forType: .string) == nil)
 
             // Pasting in order. No keys are really pressed: each press of ⌘V is counted instead.
-            var presses = 0; Keyboard.trusted = { true }; Keyboard.press = { presses += 1 }
+            var presses = 0
+            Keyboard.press = { _ in presses += 1; return true }
             func clip() -> String? { pb.string(forType: .string) }
-            func press() { hot(Key.simple); wait(0.5) }      // the shortcut steps aside for a moment after each paste
+            func press() { hot(Key.simple); l.finish() }
+            var pending: (() -> Void)?
+            let schedule = Keyboard.schedule
+            Keyboard.schedule = { _, f in pending = f }
+            copy("pending"); let pendingID = h.latest!
+            app.toggleStack(); copy("queued")
+            let queuedID = h.latest!
+            d.set(true, forKey: Key.panelPastes)
+            b.choose?(queuedID, .normal)
+            pb.clearContents(); pb.setString("replacement", forType: .string)
+            pending?()
+            check("a new copy cancels a delayed paste without dropping the queue", presses == 0 && app.stack.ids == [queuedID] && clip() == "replacement")
+            b.choose?(queuedID, .normal)
+            Keyboard.destination = { 99 }
+            pending?()
+            check("a focus change cancels a paste", presses == 0 && app.stack.ids.first == queuedID)
+            Keyboard.destination = { 42 }
+            b.choose?(queuedID, .normal)
+            pending?()
+            check("a dispatched paste advances the queue", presses == 1 && !app.stack.ids.contains(queuedID))
+            app.stopStack(); presses = 0; Keyboard.schedule = schedule
+            d.set(false, forKey: Key.panelPastes)
+            h.delete(pendingID); h.delete(queuedID)
+            if let c = h.search("replacement").first { h.delete(c.id) }
             Held.modifiers = { [] }; copy("copied before"); app.toggleStack()
             check("starting it waits for copies", app.stack.active && app.stack.ids.isEmpty)
             press(); check("with nothing waiting, pasting is as usual", presses == 1 && clip() == "copied before" && app.stack.active)
@@ -235,7 +277,6 @@ enum SelfTest {
             hot(); wait(0.3); at("1. three\n2. four"); at("- one\n- two"); key(kVK_Return, "\r", .command)
             check("command-return lines them up instead", !b.isVisible && app.stack.active && app.stack.ids.count == 2 && presses == 8)
             press(); let turn = clip(); press(); check("and they paste one at a time, in the order picked", presses == 10 && turn == "1. three\n2. four" && clip() == "- one\n- two" && !app.stack.active)
-            Keyboard.trusted = { AXIsProcessTrusted() }
             for c in h.search("") where c.secret { h.delete(c.id) }
             for c in h.recent(99) where c.text.hasPrefix("in order") || c.text.hasPrefix("- one") || c.text.hasPrefix("1. three") || ["copied before", "after the password"].contains(c.text) { h.delete(c.id) }
             // The words in pictures
@@ -290,11 +331,11 @@ enum SelfTest {
             for t in ["findable pear", "other plum", "untouched", "list a", "list b", "ordinary", "newer", "fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.recent(99).first(where: { $0.text == t }) { h.delete(c.id) } }
             h.pin(h.recent(99).first { $0.text.hasPrefix("The meeting") }!.id, true)
             let wide = NSSize(width: 1500, height: Bar.height)
-            add(Clip(text: "https://github.com/p0deje/Maccy"), "com.apple.Safari", 0); let link = h.latest!
+            add(Clip(text: "https://example.org/guide"), "com.apple.Safari", 0); let link = h.latest!
+            h.setPage(link, "Guide", pic.tiffRepresentation)
             secret("pa55-shown")
             m.open(); offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "warm")
-            for _ in 0..<16 where h.clip(id: link)?.page == nil { wait(0.5) }
-            check("link preview found", h.clip(id: link)?.page?.contains("Maccy") == true && h.thumb(link) != nil)
+            check("link preview found", h.clip(id: link)?.page?.contains("Guide") == true && h.thumb(link) != nil)
             m.open(); m.selected = 1; l.model.open(at: nil); l.model.selected = 2
             offscreen(AnyView(SimpleView(model: l.model) { _ in }), NSSize(width: 420, height: 8 * SimpleView.row + 16), "simple")
             offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar"); offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar-dark", dark: true)
@@ -306,7 +347,9 @@ enum SelfTest {
             check("each pane is one width, and fits a small screen", panes.allSatisfy { $0.1.width == panes[0].1.width && $0.1.height > 150 && $0.1.height <= 700 })
             let word = app.rules.installed.first ?? "com.apple.Notes", had = app.rules.own[word]; app.rules.own[word] = Cleanups(trackers: true, invisibles: true, quotes: .curly)
             offscreen(AnyView(AppCleanups(rules: app.rules, id: word)), NSSize(width: 440, height: 300), "cleanups"); app.rules.own[word] = had
-            print("finished"); fflush(stdout); pb.releaseGlobally(); NSApp.terminate(nil)
+            print("\(checks - failures) passed, \(failures) failed"); fflush(stdout)
+            pb.releaseGlobally()
+            exit(failures == 0 ? 0 : 1)
         }
     }
 }
