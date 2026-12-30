@@ -242,8 +242,8 @@ public final class History {
         for item in items {
             let words = item.string(forType: .string) ?? ""
             // Browsers add the address to a copied picture. Word and Excel add a picture to copied text, which stays text.
-            if options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil, let png = Self.png(item) {
-                if options.ignoreLarge && png.count > 20_000_000 { continue }
+            if options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil, let png = Self.png(item, most: options.ignoreLarge ? Self.large : nil) {
+                if options.ignoreLarge && png.count > Self.large { continue }
                 if let c = Clip(image: png) { return keep(c) }
             }
             guard let text = item.string(forType: .string) else { continue }
@@ -255,13 +255,21 @@ public final class History {
         return false
     }
 
-    private static func png(_ i: NSPasteboardItem) -> Data? {
-        i.data(forType: .png) ?? i.data(forType: .tiff).flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+    /// Pictures bigger than this are left alone when large copies are ignored.
+    private static let large = 20_000_000
+    /// Most apps offer a PNG or a TIFF. Some offer only a JPEG, HEIC, GIF, WebP or PDF, which is turned into a PNG unless it is over `most`.
+    private static func png(_ i: NSPasteboardItem, most: Int?) -> Data? {
+        if let d = i.data(forType: .png) ?? i.data(forType: .tiff).flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }) { return d }
+        return i.types.lazy.filter(Pictures.holds).compactMap { i.data(forType: $0).flatMap { $0.count > most ?? .max ? nil : Pictures.png($0) } }.first
     }
     private static func small(_ d: Data) -> Data? {
-        guard let s = CGImageSourceCreateWithData(d as CFData, nil),
-              let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                                                                 kCGImageSourceThumbnailMaxPixelSize: 480] as CFDictionary) else { return nil }
+        guard let s = CGImageSourceCreateWithData(d as CFData, nil) else { return nil }
+        // A long strip or a tall page is shown from its start, and needs more dots along it for anything there to be made out.
+        var most = 480.0
+        if let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Double, let h = p[kCGImagePropertyPixelHeight] as? Double,
+           max(w, h) > 3 * min(w, h) { most = min(2_400, 400 * max(w, h) / min(w, h)) }
+        guard let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                                 kCGImageSourceThumbnailMaxPixelSize: most] as CFDictionary) else { return nil }
         return NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])
     }
 

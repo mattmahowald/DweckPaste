@@ -231,6 +231,49 @@ do {
     write([(.png, blue), (.string, Data("cell text".utf8))]); m.record(pb); yes("text with a picture stays text", m.clip(at: 0)!.kind == .text)
     write([(.png, red), (.init("org.nspasteboard.ConcealedType"), Data())]); yes("secret picture not kept", !m.record(pb))
     write([(.png, Data("junk".utf8))]); yes("broken picture not kept", !m.record(pb))
+    do {    // Pictures that come as neither PNG nor TIFF
+        let rep = NSBitmapImageRep(data: png(900, .orange))!, jpeg = rep.representation(using: .jpeg, properties: [:])!, kept = m.count
+        func made(_ type: String, turned: Int = 1) -> Data {
+            let d = NSMutableData(), to = CGImageDestinationCreateWithData(d, type as CFString, 1, nil)!
+            CGImageDestinationAddImage(to, rep.cgImage!, [kCGImagePropertyOrientation: turned] as CFDictionary); CGImageDestinationFinalize(to); return d as Data
+        }
+        func isPNG(_ d: Data?) -> Bool { d?.prefix(4) == Data([0x89, 0x50, 0x4E, 0x47]) }
+        func top() -> String { m.clip(at: 0).map { "\($0.kind) \($0.text)" } ?? "-" }
+        write([(.init("public.jpeg"), jpeg)]); yes("jpeg kept", m.record(pb)); check("jpeg is a picture", top(), "image Picture 900 × 600")
+        let j = m.clip(id: m.clip(at: 0)!.id)!
+        yes("kept as a png, with a small version", isPNG(j.image) && NSBitmapImageRep(data: m.thumb(j.id)!)!.pixelsWide == 480)
+        Watcher(pb, front: "word") { _ in .word }.place(j); yes("and pastes as one", pb.data(forType: .png) == j.image && pb.data(forType: .tiff) != nil)
+        write([(.init("public.jpeg"), jpeg)]); m.record(pb); yes("same jpeg moves up", m.count == kept + 1 && m.clip(at: 0)!.id == j.id)
+        let webp = Data(base64Encoded: "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")!
+        for (n, type, d, want) in [("gif", "com.compuserve.gif", rep.representation(using: .gif, properties: [:])!, "900 × 600"), ("bmp", "com.microsoft.bmp", rep.representation(using: .bmp, properties: [:])!, "900 × 600"),
+                                   ("heic", "public.heic", made("public.heic"), "900 × 600"), ("webp", "org.webmproject.webp", webp, "1 × 1"),
+                                   ("sideways jpeg, turned upright", "public.jpeg", made("public.jpeg", turned: 6), "600 × 900")] {
+            write([(.init(type), d)]); m.record(pb); check(n, top() + (isPNG(m.clip(id: m.clip(at: 0)!.id)?.image) ? "" : " not png"), "image Picture \(want)")
+        }
+        let svg = Data("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='80'><rect width='120' height='80' fill='teal'/></svg>".utf8)
+        func pdf(_ pages: Int) -> Data {
+            let d = NSMutableData(); var box = CGRect(x: 0, y: 0, width: 200, height: 100)
+            let c = CGContext(consumer: CGDataConsumer(data: d)!, mediaBox: &box, nil)!
+            for _ in 0..<pages { c.beginPDFPage(nil); c.setFillColor(.black); c.fill(CGRect(x: 20, y: 20, width: 50, height: 50)); c.endPDFPage() }
+            c.closePDF(); return d as Data
+        }
+        write([(.init("public.svg-image"), svg)]); m.record(pb); check("svg is drawn at twice its size", top(), "image Picture 240 × 160")
+        write([(.pdf, pdf(1))]); m.record(pb); check("so is a one-page pdf", top(), "image Picture 400 × 200")
+        let before = m.count
+        write([(.pdf, pdf(2))]); yes("a longer pdf is a document, not a picture", !m.record(pb))
+        write([(.init("public.jpeg"), jpeg), (.string, Data("cell text 2".utf8))]); m.record(pb); check("text with a jpeg stays text", top(), "text cell text 2")
+        write([(.init("public.jpeg"), jpeg), (.init("org.nspasteboard.ConcealedType"), Data())]); yes("secret jpeg not kept", !m.record(pb))
+        write([(.init("public.jpeg"), jpeg), (.init("org.nspasteboard.TransientType"), Data())]); yes("passing jpeg not kept", !m.record(pb))
+        write([(.init("public.jpeg"), Data("junk".utf8))]); yes("broken jpeg not kept", !m.record(pb))
+        m.options.media = false; write([(.init("com.compuserve.gif"), made("com.compuserve.gif"))]); yes("turned off with the other pictures", !m.record(pb)); m.options.media = true
+        let huge = NSBitmapImageRep(data: png(2600, .purple))!.representation(using: .bmp, properties: [:])! + Data(count: 16_000_000)
+        write([(.init("com.microsoft.bmp"), huge)]); yes("too big to keep", huge.count > 20_000_000 && !m.record(pb) && m.count == before + 1)
+        m.options.ignoreLarge = false; yes("unless big copies are wanted", m.record(pb) && top() == "image Picture 2600 × 600"); m.options.ignoreLarge = true
+        let strip = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3000, pixelsHigh: 100, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        m.add(Clip(image: strip.representation(using: .png, properties: [:])!)!)
+        let small = NSBitmapImageRep(data: m.thumb(m.latest!)!)!; check("a long strip keeps enough to make out", "\(small.pixelsWide) × \(small.pixelsHigh)", "2400 × 80")
+        yes("not a picture at all", Pictures.png(Data("junk".utf8)) == nil && Pictures.png(Data()) == nil && Pictures.png(Data("<p>hi</p>".utf8)) == nil)
+    }
     let folder = URL(fileURLWithPath: "/Users/x/My Folder", isDirectory: true), doc = URL(fileURLWithPath: "/Users/x/a b.txt")
     pb.clearContents(); pb.writeObjects([doc as NSURL, folder as NSURL]); m.record(pb)
     let fc = m.clip(at: 0)!
@@ -285,11 +328,26 @@ do {
     let r = Page.read("<head><title>Plain &amp; old</title><meta content='Big &quot;News&quot;\n today' property=\"og:title\"><META name=twitter:image content=/pic.png>", at: b)
     check("page title and picture", "\(r.title) \(r.image?.absoluteString ?? "-")", "Big \"News\" today https://site.com/pic.png")
     check("title alone", Page.read("<title>Plain &amp; old</title>", at: b).title, "Plain & old")
+    check("other names for the picture", [("og:image:url", "/a.jpg"), ("twitter:image:src", "b.webp")].map { Page.read("<meta property='\($0.0)' content='\($0.1)'>", at: b).image?.path ?? "-" }.joined(separator: " "), "/a.jpg /a/b.webp")
     yes("private picture refused", Page.read("<meta property='og:image' content='https://192.168.1.1/x.png'>", at: b).image == nil && Page.read("<meta property='og:image' content='http://a.com/x.png'>", at: b).image == nil)
     let good = ["https://maccy.app/", "https://github.com/p0deje/Maccy", "https://www.nytimes.com/2026/12/29/world/long-story-name-here.html", "https://youtube.com/watch?v=dQw4w9WgXcQ", "https://a.com/keyboards?page=2"]
     let bad = ["http://a.com", "https://localhost/x", "https://10.0.0.1/", "https://nas.local/", "https://wiki.corp/", "https://a.com/reset-password/abc", "https://a.com/x?token=1", "https://a.com/x?access_token=1", "https://a.com/x?apikey=1",
                "https://a.com/login", "https://a.com/i/Zx81Kq0aPw92mZQ7rT55b", "https://u:p@a.com/", "https://a.com:8443/", "https://a.com/x#id=A1b2C3d4E5f6G7h8I9j0K", "https://[::1]/"]
     check("safe links", good.filter { !Page.isSafeToVisit(URL(string: $0)!) }.joined(separator: " "), ""); check("risky links", bad.filter { Page.isSafeToVisit(URL(string: $0)!) }.joined(separator: " "), "")
+    func kind(_ mime: String?, _ at: String) -> String { "\(Page.kind(mime: mime, at: URL(string: at)!))" }
+    check("a link to a picture", [kind("image/jpeg", "https://a.com/x"), kind("IMAGE/WebP; q=1", "https://a.com/x"), kind("application/octet-stream", "https://a.com/x.PNG"), kind(nil, "https://a.com/p/x.heic")].joined(separator: " "), "picture picture picture picture")
+    check("a link to a page", kind("text/html; charset=utf-8", "https://a.com/x.png") + " " + kind("application/xhtml+xml", "https://a.com/"), "page page")
+    check("a link to neither", [kind("application/zip", "https://a.com/x.png"), kind("application/octet-stream", "https://a.com/x.zip"), kind(nil, "https://a.com/x"), kind("image/svg+xml", "https://a.com/x.svg"),
+                                 kind(nil, "https://a.com/x.svg"), kind("text/plain", "https://a.com/x.jpg"), kind("application/pdf", "https://a.com/x.pdf")].joined(separator: " "), "other other other other other other other")
+    do {
+        let p = History(file: nil), r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1200, pixelsHigh: 800, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        p.add(Clip(text: "https://a.com/photo.jpg")); let id = p.latest!
+        yes("nothing shown before the link is looked up", p.clip(id: id)!.page == nil && p.thumb(id) == nil)
+        p.setPage(id, "", r.representation(using: .jpeg, properties: [:]))
+        let c = p.search("")[0], t = p.thumb(id).flatMap { NSBitmapImageRep(data: $0) }
+        yes("a picture link keeps a small picture and stays a link", c.kind == .text && c.link != nil && c.page == "" && t?.pixelsWide == 480 && t?.pixelsHigh == 320 && p.clip(id: id)!.image == nil)
+        p.setPage(id, "", Data("<html>not a picture</html>".utf8)); yes("an answer that isn't a picture leaves none", p.thumb(id) == nil && p.clip(id: id)!.page == "")
+    }
     let l = History(file: nil); l.add(Clip(text: "https://a.com")); l.setPage(l.latest!, "Lovely Title", nil)
     yes("found by page title", l.search("lovely").count == 1 && l.search("lovely")[0].page == "Lovely Title" && l.search("a.com lovely").count == 1)
 }
