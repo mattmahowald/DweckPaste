@@ -181,7 +181,8 @@ final class Updater: NSObject, URLSessionTaskDelegate {
     private func relaunch(_ app: URL) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$1\"", "\(getpid())", app.path]
+        // -n, because macOS can still count this copy as running for a moment after it has gone, and would then open nothing.
+        p.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -n \"$1\"", "\(getpid())", app.path]
         try? p.run()
         NSApp.terminate(nil)
     }
@@ -266,8 +267,10 @@ final class Updater: NSObject, URLSessionTaskDelegate {
     /// DWECK_UPDATE_TEST=<a copy of an app> puts the newest release over that copy, with every check a real update gets, and says how it went.
     /// The copy is never opened. DWECK_UPDATE_FROM sets the version it has to beat.
     /// With DWECK_UPDATE_TEST_ONLY=verify as well, it only says whether that copy would be accepted as a replacement.
+    /// With DWECK_UPDATE_TEST_ONLY=relaunch, it only quits and reopens this test build once, as the end of an update does.
     func rehearse(_ path: String) {
         let beat = Self.pretend ?? Version("0.0.0")!
+        if ProcessInfo.processInfo.environment["DWECK_UPDATE_TEST_ONLY"] == "relaunch" { unsetenv("DWECK_UPDATE_TEST"); relaunch(Bundle.main.bundleURL); return }
         if ProcessInfo.processInfo.environment["DWECK_UPDATE_TEST_ONLY"] == "verify" {
             do { try Self.verify(URL(fileURLWithPath: path), id: Self.id, newerThan: beat); print("accepted") } catch { print("refused: \((error as? Problem)?.words ?? "\(error)")") }
             exit(0)
