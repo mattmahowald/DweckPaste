@@ -93,7 +93,8 @@ final class Bar: NSPanel {
     private(set) var holding = false        // the shortcut's keys are still down
     private var moved = false
     private var escape: HotKey?
-    static let height: CGFloat = 304
+    /// The search row, the cards, and room around them for the selected card's ring and shadow.
+    static let height: CGFloat = Theme.Space.lg + Theme.Size.control + Theme.Size.card.height + 2 * Theme.Space.xl + Theme.Space.sm
 
     init(history: History) {
         model = BarModel(history)
@@ -102,24 +103,10 @@ final class Bar: NSPanel {
         level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         isOpaque = false; backgroundColor = .clear; hasShadow = true; hidesOnDeactivate = false; isReleasedWhenClosed = false
-        contentView = Self.glass(radius: 24)
+        contentView = Glass.panel(radius: Theme.Radius.panel)
     }
     override var canBecomeKey: Bool { true }
     override func resignKey() { super.resignKey(); hide() }     // clicked elsewhere
-
-    static func glass(radius r: CGFloat) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .popover; v.state = .active; v.blendingMode = .behindWindow
-        let m = NSImage(size: NSSize(width: r * 2 + 1, height: r * 2 + 1), flipped: false) { NSBezierPath(roundedRect: $0, xRadius: r, yRadius: r).fill(); return true }
-        m.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
-        v.maskImage = m
-        return v
-    }
-    static func fill(_ v: NSView, with host: NSView) {
-        v.subviews.forEach { $0.removeFromSuperview() }
-        host.frame = v.bounds; host.autoresizingMask = [.width, .height]
-        v.addSubview(host)
-    }
 
     /// First press opens; pressing again while the keys are held moves along.
     func pressed(_ s: Shortcut) {
@@ -144,7 +131,7 @@ final class Bar: NSPanel {
         let end = NSRect(x: area.minX, y: area.minY, width: area.width, height: Self.height)
         setFrame(end, display: false)
         // A fresh view each time, so the search field has the cursor.
-        Self.fill(contentView!, with: NSHostingView(rootView: BarView(model: model) { [weak self] c, a in self?.act(c, a) }))
+        Glass.fill(contentView!, with: NSHostingView(rootView: BarView(model: model) { [weak self] c, a in self?.act(c, a) }))
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { alphaValue = 1; makeKeyAndOrderFront(nil) }
         else {
             alphaValue = 0; setFrameOrigin(NSPoint(x: end.minX, y: end.minY - 24)); makeKeyAndOrderFront(nil)
@@ -307,7 +294,7 @@ final class Preview: NSPanel {
         level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         isOpaque = false; backgroundColor = .clear; hasShadow = true; hidesOnDeactivate = false; isReleasedWhenClosed = false
-        contentView = Bar.glass(radius: 18)
+        contentView = Glass.panel(radius: Theme.Radius.preview)
     }
     override var canBecomeKey: Bool { false }       // the bar keeps the keys
 
@@ -321,7 +308,7 @@ final class Preview: NSPanel {
         var h = min(room, max(120, min(460, text * 1.18 + 76)))
         if let r = img?.representations.first, r.pixelsWide > 0 { h = min(room, max(160, min(560, (w - 32) * CGFloat(r.pixelsHigh) / CGFloat(r.pixelsWide) + (c.kind == .image ? 72 : 130)))) }
         setFrame(NSRect(x: bar.midX - w / 2, y: bar.maxY + 12, width: w, height: h), display: true)
-        Bar.fill(contentView!, with: NSHostingView(rootView: PreviewView(clip: c, image: img)))
+        Glass.fill(contentView!, with: NSHostingView(rootView: PreviewView(clip: c, image: img)))
         orderFront(nil)
     }
 }

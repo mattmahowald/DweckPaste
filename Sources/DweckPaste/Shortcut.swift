@@ -132,7 +132,7 @@ struct ShortcutField: View {
 
     var body: some View {
         let recording = monitor != nil
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.sm) {
             if shown != nil && !recording {
                 Button { Shortcut.save(nil, key); shown = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.borderless)
@@ -140,9 +140,12 @@ struct ShortcutField: View {
                     .accessibilityLabel("Remove the \(name) shortcut")
             }
             Button { recording ? stop() : start() } label: {
-                Text(recording ? "Press the keys…" : shown?.label ?? "Record Shortcut")
-                    .foregroundStyle(recording ? Color.accentColor : .primary)
-                    .frame(minWidth: 96)
+                HStack(spacing: Theme.Space.xs) {
+                    if recording { Image(systemName: "record.circle").symbolEffect(.pulse, isActive: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion).accessibilityHidden(true) }
+                    Text(recording ? "Press the keys…" : shown?.label ?? "Record Shortcut")
+                }
+                .foregroundStyle(recording ? Theme.Colors.accent : .primary)
+                .frame(minWidth: 96)
             }
             .help(recording ? "Press Esc to cancel" : "Click, then press the keys you want")
             .accessibilityLabel("\(name) shortcut")

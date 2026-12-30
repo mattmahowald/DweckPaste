@@ -11,6 +11,12 @@ enum SelfTest {
         func check(_ n: String, _ ok: Bool) {
             print(ok ? "ok   \(n)" : "FAIL \(n)  [clipboard \(app.pb.string(forType: .string)?.prefix(30) ?? "empty"), list \(app.simple.isVisible) \(app.simple.holding), cards \(app.bar.isVisible) \(app.bar.holding), key window \(NSApp.keyWindow?.title ?? "none")]"); fflush(stdout)
         }
+        /// What a floating panel shows. Glass draws nothing when asked for a picture, so photograph what sits on it.
+        func face(_ p: NSPanel) -> NSView { Glass.holder(p.contentView!).subviews.first ?? p.contentView! }
+        /// The window alone as it is on screen, glass and all, with a margin for its shadow.
+        func seen(_ w: NSWindow, _ n: String) {
+            try? Showcase.photograph(w, margin: 24)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n).png"))
+        }
         func shot(_ v: NSView, _ n: String, dark: Bool = false) {
             v.layoutSubtreeIfNeeded()
             let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
@@ -138,7 +144,7 @@ enum SelfTest {
             check("F opens a small search", l.model.searching && l.frame.height > tall && l.firstResponder is NSTextView)
             Held.modifiers = { [] }; wait(0.15); check("letting go keeps the search open and pastes nothing", l.isVisible && !l.holding && usual == before2 && pb.string(forType: .string) == "other plum")
             for c in "pear" { lkey(0, String(c)) }
-            check("typing filters", l.model.query == "pear" && l.model.clips.map(\.text) == ["findable pear"]); shot(l.contentView!, "search")
+            check("typing filters", l.model.query == "pear" && l.model.clips.map(\.text) == ["findable pear"]); shot(face(l), "search")
             lkey(kVK_Return, "\r"); check("return picks the match", !l.isVisible && !l.model.searching && pb.string(forType: .string) == "findable pear")
             hot(Key.simple); l.search(); wait(0.2); check("search opens before the list has appeared", l.isVisible && l.model.searching && l.model.query.isEmpty)
             for c in "zzzz" { lkey(0, String(c)) }; lkey(kVK_Return, "\r"); check("no match, nothing picked", l.isVisible && l.model.clips.isEmpty)
@@ -212,7 +218,7 @@ enum SelfTest {
             press(); check("the first press pastes the oldest", presses == 2 && clip() == "in order 1" && app.stack.ids.count == 2)
             press(); check("the next press pastes the next", presses == 3 && clip() == "in order 2" && app.stack.ids.count == 1)
             copy("in order 4"); Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35)
-            check("holding shows only what is left, in order", l.isVisible && l.model.clips.map(\.text) == ["in order 3", "in order 4"] && l.model.selected == 0); shot(l.contentView!, "stack")
+            check("holding shows only what is left, in order", l.isVisible && l.model.clips.map(\.text) == ["in order 3", "in order 4"] && l.model.selected == 0); shot(face(l), "stack"); seen(l, "seen-list"); l.model.selected = 1; wait(0.06); seen(l, "seen-list-moving"); l.model.selected = 0; wait(0.3)
             Held.modifiers = { [] }; wait(0.5); press()
             check("the last one ends it", presses == 5 && clip() == "in order 4" && !app.stack.active)
             press(); check("then pasting is back to normal", presses == 6 && clip() == "in order 4")
@@ -228,7 +234,7 @@ enum SelfTest {
             copy("- one\n- two"); copy("1. three\n2. four"); secret("pa55-merge"); let before3 = h.count
             func at(_ t: String) { m.selected = m.clips.firstIndex { $0.secret ? t.isEmpty : $0.text == t }!; key(kVK_ANSI_S, "s", .option) }
             hot(); wait(0.3); at(""); check("a password can't be picked", m.marked.isEmpty)
-            at("- one\n- two"); at("1. three\n2. four"); check("option-S picks cards, in order", m.marked.count == 2 && m.clips.first { $0.id == m.marked[0] }?.text == "- one\n- two"); wait(0.2); shot(b.contentView!, "picked")
+            at("- one\n- two"); at("1. three\n2. four"); check("option-S picks cards, in order", m.marked.count == 2 && m.clips.first { $0.id == m.marked[0] }?.text == "- one\n- two"); wait(0.2); shot(face(b), "picked"); seen(b, "seen-cards")
             key(kVK_Escape); check("escape drops the picks first", b.isVisible && m.marked.isEmpty)
             at("- one\n- two"); at("1. three\n2. four"); key(kVK_Return, "\r")
             check("return gives them as one block", !b.isVisible && clip() == "- one\n- two\n1. three\n2. four" && h.count == before3 + 1 && h.clip(at: 0)?.text == clip())
@@ -253,7 +259,7 @@ enum SelfTest {
             check("its text is read in the background", read(shotID) == "Marmalade recipe 7731")
             check("a picture without text is settled too", read(m.history.search("Picture 640").first?.id ?? 0) == "")
             hot(); wait(0.3); m.query = "marmalade 7731"; wait(0.2)
-            check("cards find the picture by its words", m.clips.map(\.id) == [shotID]); shot(b.contentView!, "picture-text-cards")
+            check("cards find the picture by its words", m.clips.map(\.id) == [shotID]); shot(face(b), "picture-text-cards")
             key(kVK_Return, "\r", .shift); check("shift-return gives its text, not the picture", !b.isVisible && pb.string(forType: .string) == "Marmalade recipe 7731" && pb.data(forType: .png) == nil)
             wait(0.5); check("which adds nothing to the history", h.count == pictures)
             hot(); wait(0.3); m.query = "marmalade"; key(kVK_Return, "\r"); check("return still gives the picture", !b.isVisible && pb.data(forType: .png) == png)

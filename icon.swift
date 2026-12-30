@@ -7,7 +7,8 @@ for (pt, scale) in [16, 32, 128, 256, 512].flatMap({ p in [(p, 1), (p, 2)] }) {
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let r = NSRect(x: s * 0.1, y: s * 0.1, width: s * 0.8, height: s * 0.8)
-    NSColor(srgbRed: 0.10, green: 0.36, blue: 0.42, alpha: 1).setFill()
+    // The brand teal, #1A5C6B. Assets.xcassets has the same color for the app's accent; change them together.
+    NSColor(srgbRed: 0x1A / 255.0, green: 0x5C / 255.0, blue: 0x6B / 255.0, alpha: 1).setFill()
     NSBezierPath(roundedRect: r, xRadius: s * 0.18, yRadius: s * 0.18).fill()
     NSColor.white.setFill()
     for i in 0..<3 {
