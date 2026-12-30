@@ -91,10 +91,25 @@ enum Held {
 }
 
 enum Keyboard {
-    /// Both can be replaced by the self-test, which must never press keys in whatever app is in front.
+    /// The self-test replaces system input and focus without posting real keystrokes.
     static var trusted: () -> Bool = { AXIsProcessTrusted() }
     static var press: (pid_t) -> Bool = pressPaste
-    static var destination: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+    // Spotlight and other nonactivating panels can own the keyboard while the workspace
+    // still reports the application behind them. Never guess the recipient if focus is unknown.
+    static var focusedApplication: () -> AXUIElement? = {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    static func destination() -> pid_t? {
+        guard let app = focusedApplication() else { return nil }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(app, &pid) == .success, pid > 0 else { return nil }
+        return pid
+    }
+
     static var schedule: (Double, @escaping () -> Void) -> Void = { delay, paste in
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: paste)
     }

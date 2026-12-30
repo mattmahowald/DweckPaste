@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var skipNext = false
     private(set) var stack = PasteStack()                         // copies waiting to be pasted one after another
     private var stackEscape: HotKey?
+    private var simpleTarget: pid_t?
 
     private static let jumpcut = "net.sf.Jumpcut"
 
@@ -47,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if Self.staged {
             Keyboard.trusted = { true }
             Keyboard.press = { _ in true }
-            Keyboard.destination = { 42 }
+            Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
             Held.modifiers = { [] }; Held.escape = { false }
             Prefs.d.set(false, forKey: Key.previews)
             watcher.activated("local.dweckpaste.source")
@@ -184,6 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if bar.isVisible { bar.pasteIntoSearch(from: pb); return }
         if simple.model.searching { simple.pasteIntoSearch(from: pb); return }
         if editor.isKeyWindow { editor.pasteIntoSearch(from: pb); return }
+        // The quick-paste shortcut fires on release. Remember who had focus at key-down.
+        if !simple.holding { simpleTarget = Keyboard.canPaste ? Keyboard.destination() : nil }
         watcher.noticeCopy()
         simple.pressed(s, current: watcher.current ?? history.lastUsed, queue: stack.ids.isEmpty ? nil : stack.ids)
     }
@@ -200,11 +203,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// What a quick press pastes: the next copy waiting its turn, or else whatever is on the clipboard.
     private func pasteUsual(after delay: Double) {
+        guard let target = simpleTarget else { NSSound.beep(); return }
         while let id = stack.ids.first {
-            if history.contains(id) { use(id, paste: true, after: delay); return }
+            if history.contains(id) {
+                // A queued paste replaces the clipboard before sending the keystroke.
+                guard Keyboard.destination() == target else { return }
+                use(id, paste: true, after: delay, to: target)
+                return
+            }
             stack.remove(id); stackChanged()
         }
-        pressPaste(after: delay)
+        pressPaste(after: delay, to: target)
     }
 
     private var canQueue: Bool { hotKeys[Key.simple] != nil && Keyboard.canPaste }
@@ -237,8 +246,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Wait for the panel to release focus. A new copy or a different destination cancels the paste.
-    func pressPaste(after delay: Double) {
-        guard Keyboard.canPaste, let target = Keyboard.destination() else { NSSound.beep(); return }
+    func pressPaste(after delay: Double, to destination: pid_t? = nil) {
+        guard Keyboard.canPaste, let target = destination ?? Keyboard.destination() else { NSSound.beep(); return }
         let generation = watcher.generation
         let send = { [self] in
             guard Keyboard.canPaste, Keyboard.destination() == target, watcher.canPaste(generation),
@@ -286,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateIcon()
     }
 
-    private func use(_ id: Int64, paste: Bool, plain: Bool = false, after delay: Double = 0.15) {
+    private func use(_ id: Int64, paste: Bool, plain: Bool = false, after delay: Double = 0.15, to target: pid_t? = nil) {
         guard var c = history.clip(id: id) else { return }
         // As plain text, a picture is the words in it. One without any stays a picture.
         if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t); c.id = id }
@@ -300,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !asked { asked = true; Keyboard.askForPermission() } else { NSSound.beep() }
             return
         }
-        pressPaste(after: delay)
+        pressPaste(after: delay, to: target)
     }
 
     private func updateIcon() {

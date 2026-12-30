@@ -79,6 +79,27 @@ enum SelfTest {
             check("registration recovers", app.hotKeys[Key.simple] != nil && HotKey.unavailable.isEmpty)
 
             do {
+                // Spotlight takes keyboard focus without changing the workspace's frontmost app.
+                var targets: [pid_t] = []
+                Keyboard.press = { targets.append($0); return true }
+                copy("spotlight test")
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(99) }
+                press()
+                check("quick paste goes to the focused search overlay", targets == [99])
+                hot(Key.simple)
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
+                l.finish()
+                check("dismissing the overlay before release cannot paste into the background", targets == [99])
+                press()
+                check("a fresh press pastes into the newly focused app", targets == [99, 42])
+                hot(Key.simple)
+                Keyboard.focusedApplication = { nil }
+                l.finish()
+                check("unknown focus cannot fall through to the background", targets == [99, 42])
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
+            }
+
+            do {
                 var observed: [String] = []
                 Keyboard.press = { _ in observed.append(clip() ?? ""); return true }
                 var presses: Int { observed.count }
@@ -94,10 +115,10 @@ enum SelfTest {
                 pending?()
                 check("a new copy cancels a delayed paste without dropping the queue", presses == 0 && app.stack.ids == [queuedID] && clip() == "replacement")
                 b.choose?(queuedID, .normal)
-                Keyboard.destination = { 99 }
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(99) }
                 pending?()
                 check("a focus change cancels a paste", presses == 0 && app.stack.ids.first == queuedID)
-                Keyboard.destination = { 42 }
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
                 b.choose?(queuedID, .normal)
                 pending?()
                 check("a dispatched paste advances the queue", presses == 1 && !app.stack.ids.contains(queuedID))
@@ -106,6 +127,11 @@ enum SelfTest {
                 h.delete(pendingID); h.delete(queuedID)
                 if let c = h.search("replacement").first { h.delete(c.id) }
                 app.toggleStack(); copy("first"); copy("second")
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(99) }
+                hot(Key.simple)
+                Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
+                l.finish()
+                check("closing Spotlight leaves the queue and clipboard untouched", observed.isEmpty && app.stack.ids.count == 2 && clip() == "second")
                 press(); press()
                 check("back-to-back presses paste distinct items", observed == ["first", "second"] && !app.stack.active)
                 observed = []
