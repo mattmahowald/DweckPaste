@@ -95,7 +95,7 @@ enum Keyboard {
     static var trusted: () -> Bool = { AXIsProcessTrusted() }
     static var press: (pid_t) -> Bool = pressPaste
     // Spotlight and other nonactivating panels can own the keyboard while the workspace
-    // still reports the application behind them. Never guess the recipient if focus is unknown.
+    // still reports the application behind them, so ask who has the keyboard first.
     static var focusedApplication: () -> AXUIElement? = {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &value) == .success,
@@ -103,8 +103,12 @@ enum Keyboard {
         return (value as! AXUIElement)
     }
 
+    static var frontmostApplication: () -> pid_t? = { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+
+    /// Slack, Chrome and other Chromium apps can fail to answer the focus question while they have the keyboard.
+    /// Overlays like Spotlight do, so when nobody answers, the keyboard belongs to the app in front.
     static func destination() -> pid_t? {
-        guard let app = focusedApplication() else { return nil }
+        guard let app = focusedApplication() else { return frontmostApplication() }
         var pid: pid_t = 0
         guard AXUIElementGetPid(app, &pid) == .success, pid > 0 else { return nil }
         return pid
