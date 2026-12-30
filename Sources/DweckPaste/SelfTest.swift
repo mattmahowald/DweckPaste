@@ -265,10 +265,10 @@ enum SelfTest {
             // The menu, opened for real. A menu can't be drawn off screen, so with DWECK_MENU set it stays open that many seconds
             // and its window number is printed: `screencapture -l <number>` then takes its picture.
             let opened = app.menu(options: false), hold = ProcessInfo.processInfo.environment["DWECK_MENU"].flatMap(Double.init) ?? 0; var shown = false
-            let look = Timer(timeInterval: 0.6, repeats: false) { _ in
-                for w in NSApp.windows where w.isVisible && w.className.contains("Menu") { shown = true; if hold > 0 { print("menu window \(w.windowNumber)"); fflush(stdout) } }
+            let look = Timer(timeInterval: 0.2, repeats: true) { _ in
+                for w in NSApp.windows where !shown && w.isVisible && w.className.contains("Menu") { shown = true; if hold > 0 { print("menu window \(w.windowNumber)"); fflush(stdout) } }
             }
-            let close = Timer(timeInterval: 0.8 + hold, repeats: false) { _ in opened.cancelTrackingWithoutAnimation() }
+            let close = Timer(timeInterval: 1.5 + hold, repeats: false) { _ in look.invalidate(); opened.cancelTrackingWithoutAnimation() }
             for t in [look, close] { RunLoop.main.add(t, forMode: .common) }       // a menu that is open keeps the run loop to itself
             opened.popUp(positioning: nil, at: NSPoint(x: 200, y: (NSScreen.main?.frame.height ?? 800) - 100), in: nil)
             check("the menu opens", shown)
