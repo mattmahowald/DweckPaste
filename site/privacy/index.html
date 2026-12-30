@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy in DweckPaste</title>
+<meta name="description" content="What DweckPaste keeps, what it sends over the internet, how it handles passwords, and how to turn each of those off.">
+<link rel="canonical" href="https://dweckpaste.app/privacy/">
+<meta name="theme-color" content="#1a5c6b">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DweckPaste">
+<meta property="og:title" content="Privacy in DweckPaste">
+<meta property="og:description" content="What DweckPaste keeps, what it sends over the internet, how it handles passwords, and how to turn each of those off.">
+<meta property="og:url" content="https://dweckpaste.app/privacy/">
+<meta property="og:image" content="https://dweckpaste.app/assets/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two large keys, Command and V, followed by the words: but better.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/assets/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<a class="brand" href="/"><svg viewBox="0 0 50 39" aria-hidden="true"><circle cx="3.5" cy="3.5" r="3.5"/><rect x="12" y="1" width="38" height="5" rx="2.5"/><circle cx="14.5" cy="19.5" r="3.5"/><rect x="23" y="17" width="27" height="5" rx="2.5"/><circle cx="3.5" cy="35.5" r="3.5"/><rect x="12" y="33" width="38" height="5" rx="2.5"/></svg>DweckPaste</a>
+<nav aria-label="Main"><a href="/#formatting">Formatting</a><a href="/#history">History</a><a href="/privacy/">Privacy</a><a class="keep" href="/guide/">Guide</a></nav>
+<button class="flip" id="flip" type="button" hidden><kbd>⌘Z</kbd> <span>Undo paste</span></button>
+<a class="get" href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg">Download</a>
+</header>
+<main id="main">
+<div class="title on-teal"><h1>Privacy</h1><p>DweckPaste has no account, no tracking and no cloud. This page says exactly what it keeps, and the two times it uses the internet.</p></div>
+<div class="read"><nav class="toc" aria-label="On this page"><ul><li><a href="#kept">What it keeps</a></li><li><a href="#sent">What it sends</a></li><li><a href="#passwords">Passwords</a></li><li><a href="#pictures">Words in pictures</a></li><li><a href="#site">This website</a></li></ul></nav>
+<div class="prose">
+<section id="kept"><h2>What it keeps</h2>
+<p>Your history is saved in one file on your Mac, in <code>~/Library/Application Support/DweckPaste</code>. It has no size limit unless you set one.</p><p>The file isn’t encrypted. Other accounts on your Mac can’t open it, but apps running under yours could.</p><p>You can turn off saving the history, ignore any app, or pause the history by Option-clicking the menu bar icon. Option-Shift-click it to skip only your next copy.</p></section>
+<section id="sent"><h2>What it sends</h2>
+<h3>Link previews</h3><p>The first time a link’s card is shown, DweckPaste may fetch that page and its preview picture. The site sees a visit from your internet address, as it would if you opened the page. No cookies are sent or kept, and nothing on the page is run.</p><p>It only fetches secure public addresses. It checks the page, any redirects and the picture’s address, and skips links that look private, such as sign-in, reset and invitation links or ones with long codes in them. That check goes by how a link looks, so it can’t catch every one. Turn previews off in <strong>Settings &gt; Privacy</strong>.</p>
+<h3>Updates</h3><p>Once a day DweckPaste asks GitHub for the newest version. The request says it comes from DweckPaste, and nothing about you or your copies. GitHub sees your internet address, as any site does. The new version downloads only when you choose to update. Turn the daily check off in <strong>Settings &gt; General</strong>.</p></section>
+<section id="passwords"><h2>Passwords</h2>
+<p>By default, a recognized password is shown only as “Password”. It’s held in memory until DweckPaste pastes it or five minutes pass, and isn’t written to the history file.</p><ul><li>DweckPaste recognizes password markers, and copies from Apple Passwords, Keychain Access and 1Password.</li><li>An unmarked password, copied from a note or a web page, looks like ordinary text and is kept like it.</li><li>DweckPaste can only count the pastes it sends. If you use another app’s Paste menu, the password can stay available until it expires.</li></ul><p>In <strong>Settings &gt; Privacy &gt; Keep passwords</strong>, choose <strong>Never</strong> to leave them out altogether. <strong>Like other copies</strong> makes them visible and saves them.</p></section>
+<section id="pictures"><h2>Words in pictures</h2>
+<p>macOS reads the words in your pictures on your Mac, so that search can find them. The pictures aren’t sent anywhere. You can turn this off in <strong>Settings &gt; History</strong>.</p></section>
+<section id="site"><h2>This website</h2>
+<p>This site sets no cookies and has no analytics. Its demos use made-up copies and never read your clipboard, even when you press ⌘V. The site is hosted on GitHub Pages, and GitHub logs visitors’ internet addresses for security.</p><p>DweckPaste’s <a href="https://github.com/mattmahowald/DweckPaste">code is on GitHub</a>, so you can check all of this.</p></section>
+</div></div>
+</main>
+<footer class="foot on-teal" style="background:var(--teal-deep)">
+<p>DweckPaste is in beta. If something pastes badly, <a href="https://github.com/mattmahowald/DweckPaste/issues">tell us which app</a>.</p>
+<a href="/guide/">Guide</a><a href="/privacy/">Privacy</a><a href="https://github.com/mattmahowald/DweckPaste/releases">Releases</a><a href="https://github.com/mattmahowald/DweckPaste">GitHub</a>
+</footer>
+</body>
+</html>

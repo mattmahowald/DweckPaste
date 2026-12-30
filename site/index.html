@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DweckPaste: ⌘V, but better</title>
+<meta name="description" content="A free Mac menu bar app that fixes formatting as you paste, and remembers everything you copy.">
+<link rel="canonical" href="https://dweckpaste.app/">
+<meta name="theme-color" content="#1a5c6b">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DweckPaste">
+<meta property="og:title" content="DweckPaste: ⌘V, but better">
+<meta property="og:description" content="A free Mac menu bar app that fixes formatting as you paste, and remembers everything you copy.">
+<meta property="og:url" content="https://dweckpaste.app/">
+<meta property="og:image" content="https://dweckpaste.app/assets/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Two large keys, Command and V, followed by the words: but better.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/assets/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script>if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!location.hash)document.documentElement.classList.add("intro")</script>
+<link rel="preload" href="/assets/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DweckPaste","url":"https://dweckpaste.app/","operatingSystem":"macOS 14 or later","applicationCategory":"UtilitiesApplication","description":"A free Mac menu bar app that fixes formatting as you paste, and remembers everything you copy.","downloadUrl":"https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+<script src="/assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<a class="brand" href="/"><svg viewBox="0 0 50 39" aria-hidden="true"><circle cx="3.5" cy="3.5" r="3.5"/><rect x="12" y="1" width="38" height="5" rx="2.5"/><circle cx="14.5" cy="19.5" r="3.5"/><rect x="23" y="17" width="27" height="5" rx="2.5"/><circle cx="3.5" cy="35.5" r="3.5"/><rect x="12" y="33" width="38" height="5" rx="2.5"/></svg>DweckPaste</a>
+<nav aria-label="Main"><a href="/#formatting">Formatting</a><a href="/#history">History</a><a href="/privacy/">Privacy</a><a class="keep" href="/guide/">Guide</a></nav>
+<button class="flip" id="flip" type="button" hidden><kbd>⌘Z</kbd> <span>Undo paste</span></button>
+<a class="get" href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg">Download</a>
+</header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-cmd" viewBox="0 0 24 24"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 0 0 0-6z"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 10h11M4 14h16M4 18h11"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4.5"/><path d="M12 11.5V21M12 17h3M12 20.5h3"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3A4.5 4.5 0 0 0 11 19.4l1.2-1.2"/></symbol>
+<symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m4 17 5-4 3.5 3 3.5-4 5 5"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></symbol>
+<symbol id="i-swatch" viewBox="0 0 24 24"><path d="M12 3s6.5 6.8 6.5 11.2a6.5 6.5 0 0 1-13 0C5.5 9.8 12 3 12 3z"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6M10 3v7l-3 4h10l-3-4V3M12 14v7"/></symbol>
+<symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6.5 11 12 16.5 17.5 11M5 20.5h14"/></symbol>
+<symbol id="i-stack" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/></symbol>
+</svg>
+<main id="main">
+<section class="hero on-teal">
+<h1 class="vh">⌘V, but better.</h1>
+<div class="say1">
+<div class="k"><button class="keys" id="keys" type="button" aria-label="Paste this page"><i><svg class="ic" aria-hidden="true"><use href="#i-cmd"/></svg></i><i><span>V</span></i></button><span aria-hidden="true">,</span></div>
+<span class="w" aria-hidden="true"><span>but better.</span></span>
+</div>
+<div class="under">
+<div>
+<p>DweckPaste is a free Mac menu bar app that fixes formatting as you paste, and remembers everything you copy.</p>
+<p class="need">In beta. For macOS 14 or later, on Apple silicon or Intel.</p>
+</div>
+<div><a class="btn" href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a><span class="tip" id="tip"></span></div>
+</div>
+</section>
+
+<section class="sec" id="formatting">
+<div class="head"><h2>Lists that stay lists</h2></div>
+<p class="lead">Text from an AI chat or a web page often lands in a document as stray dashes and asterisks. DweckPaste notices which app you’ve switched to and gets your copy ready for it.</p>
+<div class="stage swap">
+<div><h3>What you copied</h3>
+<pre class="src" tabindex="0" aria-label="Copied text"><b>##</b> Launch plan
+
+<b>-</b> <b>**</b>Draft<b>**</b> the <b>[</b>brief<b>](https://example.com/brief?utm_source=chat)</b>
+<b>-</b> Review with design
+  <b>-</b> Icons
+  <b>-</b> Colors
+<b>-</b> Book the room
+
+<b>1.</b> Send invites
+<b>2.</b> Share the <b>*</b>final<b>*</b> deck</pre></div>
+<div class="out">
+<div class="tabs" role="tablist" aria-label="Paste it into">
+<button role="tab" type="button" id="t1" aria-controls="p1" aria-selected="true">Word</button><button role="tab" type="button" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1">Mail</button><button role="tab" type="button" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1">Notes</button><button role="tab" type="button" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1">Code editor</button></div>
+<div role="tabpanel" id="p1" aria-labelledby="t1" tabindex="0"><div class="win"><div class="bar">Autumn planning.docx</div><div class="doc word"><p class="h">Where we are</p><p>The summer release went out on time.</p><p class="h">Launch plan</p><ul><li><strong>Draft</strong> the <span class="a">brief</span></li><li>Review with design<ul><li>Icons</li><li>Colors</li></ul></li><li>Book the room</li></ul><ol><li>Send invites</li><li>Share the <em>final</em> deck</li></ol></div></div><p class="why">Real Word lists and headings. The new heading takes the style your document already uses.</p></div>
+<div role="tabpanel" id="p2" aria-labelledby="t2" tabindex="0" hidden><div class="win mail"><div class="bar">New Message</div><div class="to"><span>To:</span>Priya</div><div class="to"><span>Subject:</span>Launch plan</div><div class="doc"><p class="h">Launch plan</p><ul><li><strong>Draft</strong> the <span class="a">brief</span></li><li>Review with design<ul><li>Icons</li><li>Colors</li></ul></li><li>Book the room</li></ul><ol><li>Send invites</li><li>Share the <em>final</em> deck</li></ol></div></div><p class="why">Rich text. Outlook, PowerPoint, Teams, Slack, Pages and TextEdit get it too.</p></div>
+<div role="tabpanel" id="p3" aria-labelledby="t3" tabindex="0" hidden><div class="win notes"><div class="bar">Notes</div><div class="doc"><p class="h">Launch plan</p><ul><li><strong>Draft</strong> the <span class="a">brief</span></li><li>Review with design<ul><li>Icons</li><li>Colors</li></ul></li><li>Book the room</li></ul><ol><li>Send invites</li><li>Share the <em>final</em> deck</li></ol></div></div><p class="why">Rich text, with nesting, numbering and links in place.</p></div>
+<div role="tabpanel" id="p4" aria-labelledby="t4" tabindex="0" hidden><div class="win"><div class="bar">plan.md</div><pre class="codey">## Launch plan
+
+- **Draft** the [brief](https://example.com/brief)
+- Review with design
+  - Icons
+  - Colors
+- Book the room
+
+1. Send invites
+2. Share the *final* deck</pre></div><p class="why">Any app without a rule keeps the copy’s own format. The link has still lost its tracking code.</p></div>
+</div>
+</div>
+<ul class="subs">
+<li><h3>Tracking comes out of links</h3><p><code>utm_source</code>, <code>fbclid</code>, <code>gclid</code> and the like go. The rest of the link stays exactly as it was.</p></li>
+<li><h3>Invisible characters go too</h3><p>AI chats and web pages leave zero-width characters and non-breaking spaces behind. You never see them until something breaks.</p></li>
+<li><h3>Every app can have its own rule</h3><p>Choose rich text, Markdown or clean plain text for any app you use. Code blocks are never tidied.</p></li>
+</ul>
+</section>
+
+<section class="sec on-teal" id="history">
+<div class="head"><h2>Your history, still under ⌘V</h2></div>
+<p class="lead">A quick ⌘V pastes the way it always has. Keep ⌘ held and your recent copies appear. Tap V to go further back, and let go to paste.</p>
+<div class="stage" id="list-demo">
+<div class="desk"><div class="win mail"><div class="bar">New Message</div><div class="to"><span>To:</span>Priya</div><div class="to"><span>Subject:</span>As promised</div><div class="doc"><p>Hi Priya, here it is:</p><br><div class="drop"></div><span class="caret"></span></div></div>
+<ul class="list" aria-label="Recent copies">
+<li data-k="sign"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span><b>Email sign-off</b>&ensp;Best,</span><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg></button></li>
+<li data-k="plan" class=on><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span># Launch plan</span></button></li>
+<li data-k="pass"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><span>Password</span></button></li>
+<li data-k="meet"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg><span>The meeting moved to Thursday at 2:30. Same room as last time.</span><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg></button></li>
+<li data-k="link"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg><span>https://www.example.com/coast</span></button></li>
+<li data-k="pic"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-photo"/></svg><span>Picture 640 × 400</span></button></li>
+<li data-k="file"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg><span>Budget 2027.xlsx</span></button></li>
+<li data-k="color"><button type="button"><svg class="ic" aria-hidden="true"><use href="#i-swatch"/></svg><span>#2F7F86</span></button></li>
+</ul></div>
+<div class="pad"><button class="big" id="cmd" type="button" aria-pressed="false" aria-label="Hold Command">⌘</button><button class="big" id="vee" type="button" aria-label="Tap V">V</button><output>Hold ⌘, tap V, then let go. Or click any row to paste it.</output><button class="link" id="again" type="button" hidden>Start again</button></div>
+</div>
+</section>
+
+<section class="sec wash" id="cards">
+<div class="head"><h2>Press ⇧⌘V to see everything</h2></div>
+<p class="lead">The same history as cards: text, links with their pictures, colors, screenshots and files. Type to search. Go ahead, this one works.</p>
+<div class="stage" id="card-demo">
+<div class="cards"><div class="ctop"><label class="find"><svg class="ic" aria-hidden="true"><use href="#i-find"/></svg><span class="vh">Search the cards</span><input type="search" placeholder="Type to search" autocomplete="off" spellcheck="false"></label><div class="hints"></div></div>
+<ul class="rail" aria-label="Copied items">
+<li><button type="button" class="card" style="--t:#5f6777"><span class="hd"><span class="num"></span><span><b>Email sign-off</b><small>Pinned</small></span><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg></span><span class="bd">Best,
+Sam Rivera
+Operations · 555 0100</span><span class="ft"><span>38 characters</span><span>⌘1</span></span></button></li>
+<li><button type="button" class="card" style="--t:#566f62" data-once><span class="hd"><span class="num"></span><span><b>Password</b><small>1 minute ago</small></span><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg></span><span class="bd full"><span class="key"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>Disappears after one paste</span></span><span class="ft"><span></span><span>⌘2</span></span></button></li>
+<li><button type="button" class="card on" style="--t:#a5563d" id=c-plan><span class="hd"><span class="num"></span><span><b>Launch plan</b><small>2 minutes ago</small></span><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></span><span class="bd"># Launch plan
+
+- **Draft** the brief
+- Review with design
+  - Icons
+  - Colors
+- Book the room</span><span class="ft"><span>Text</span><span>⌘3</span></span></button></li>
+<li><button type="button" class="card" style="--t:#5a62ad" id=c-pic data-w="boarding pass gate 14 seat 3c"><span class="hd"><span class="num"></span><span><b>Picture</b><small>5 minutes ago</small></span><svg class="ic" aria-hidden="true"><use href="#i-photo"/></svg></span><span class="bd full"><span class="pass"><em>Boarding pass</em><span>Gate<b>14</b></span><span>Seat<b>3C</b></span></span></span><span class="ft"><span>640 × 400</span><span>⌘4</span></span></button></li>
+<li><button type="button" class="card" style="--t:#3f68a8"><span class="hd"><span class="num"></span><span><b>Link</b><small>12 minutes ago</small></span><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span class="bd full"><span class="coast"></span><span class="pt">A weekend on the coast: where to walk, eat and stay<small>example.com</small></span></span><span class="ft"><span></span><span>⌘5</span></span></button></li>
+<li><button type="button" class="card" style="--t:#7a6a28" id=c-note><span class="hd"><span class="num"></span><span><b>Meeting note</b><small>20 minutes ago</small></span><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></span><span class="bd">The meeting moved to Thursday at 2:30. Same room as last time.</span><span class="ft"><span>62 characters</span><span>⌘6</span></span></button></li>
+<li><button type="button" class="card" style="--t:#46646b"><span class="hd"><span class="num"></span><span><b>Color</b><small>1 hour ago</small></span><svg class="ic" aria-hidden="true"><use href="#i-swatch"/></svg></span><span class="bd full"><span class="sw">#2B7379</span></span><span class="ft"><span></span><span>⌘7</span></span></button></li>
+<li><button type="button" class="card" style="--t:#3a6c8c"><span class="hd"><span class="num"></span><span><b>File</b><small>1 hour ago</small></span><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg></span><span class="bd full"><span class="key"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>Budget 2027.xlsx</span></span><span class="ft"><span>Documents</span><span>⌘8</span></span></button></li>
+<li class="none" hidden></li>
+</ul></div>
+<div class="try"><button type="button" class="solid" id="try-find">Find a picture by its words</button><button type="button" class="solid" id="try-pick">Pick three at once</button><button type="button" class="link" id="try-reset">Reset</button><output id="cards-say"></output></div>
+</div>
+<ul class="subs">
+<li><h3>Search what a picture says</h3><p>A screenshot turns up when you type a word that’s in it. macOS reads the words on your Mac.</p></li>
+<li><h3>Edit before you paste</h3><p>Press <kbd>⌘E</kbd> to fix a typo or cut a line. Then <kbd>⌘Return</kbd> saves and pastes it.</p></li>
+<li><h3>Keep what you reuse</h3><p>Give a copy a name and it becomes a snippet that stays at the front: a sign-off, your address, the reply you send every week.</p></li>
+</ul>
+</section>
+
+<section class="sec" id="several">
+<div class="head"><h2>Several copies at once</h2></div>
+<div class="stage pair">
+<div><h3>Paste them together</h3><p>Pick pictures, files and text in the cards. They go in the order you picked them, if the app you’re pasting into accepts a mix.</p>
+<div class="win"><div class="bar">Trip notes</div><div class="tog"><div class="ln"><span class="n">1</span><span>The meeting moved to Thursday at 2:30. Same room as last time.</span></div><div class="ln"><span class="n">2</span><span class="pass"><em>Boarding pass</em><span>Gate<b>14</b></span><span>Seat<b>3C</b></span></span></div><div class="ln"><span class="n">3</span><span>See you there!</span></div></div></div></div>
+<div><h3>Or one at a time</h3><p>Copy everything first, then press ⌘V once for each. The menu bar icon counts down what’s left.</p>
+<div class="win" id="queue"><div class="bar">New Contact<span class="count"><svg class="ic" aria-hidden="true"><use href="#i-stack"/></svg><span id="left">3</span></span></div><div class="form"><div><span>Name</span><b data-v="Sam Rivera"></b></div><div><span>Phone</span><b data-v="555 0100"></b></div><div><span>Company</span><b data-v="Rivera &amp; Daughters"></b></div><button class="solid" id="next" type="button"><kbd>⌘V</kbd>Paste the next one</button><span id="left-say" role="status">3 left to paste</span></div></div></div>
+</div>
+</section>
+
+<section class="sec wash" id="privacy">
+<div class="head"><h2>What leaves your Mac</h2></div>
+<p class="lead">Your history stays on your Mac. There’s no account, no tracking and no cloud. Two things use the internet, and you can turn both off.</p>
+<table class="stage ledger">
+<thead><tr><th scope="col">What</th><th scope="col">Where it goes</th><th scope="col">How to stop it</th></tr></thead>
+<tbody>
+<tr><th scope="row">Link previews</th><td data-l="Goes to">The site you copied a link to, for its title and picture. DweckPaste sends no cookies, and skips links that look private, such as sign-in and reset links.</td><td data-l="To stop it">Settings &gt; Privacy</td></tr>
+<tr><th scope="row">A daily version check</th><td data-l="Goes to">GitHub, to ask for the newest version’s number. It sends nothing about you or your copies. An update downloads only when you choose it.</td><td data-l="To stop it">Settings &gt; General</td></tr>
+<tr><th scope="row">Your copies</th><td data-l="Goes to">Nowhere, until you paste them.</td><td data-l="To stop it">Nothing to stop</td></tr>
+</tbody></table>
+<ul class="subs">
+<li><h3>Passwords get one paste</h3><p>Recognized passwords are hidden and kept in memory, until DweckPaste pastes them or five minutes pass. One copied from a plain note looks like any other text.</p></li>
+<li><h3>You choose what is kept</h3><p>Ignore any app, or pause the history by Option-clicking the menu bar icon.</p></li>
+<li><h3>The file isn’t encrypted</h3><p>Other accounts on your Mac can’t open your history, but apps running under yours could. You can turn off saving it.</p></li>
+</ul>
+<p class="frank"><a href="/privacy/">Read the full privacy details</a></p>
+</section>
+
+<section class="sec on-teal" id="install">
+<div class="head"><h2>Install it in a minute</h2></div>
+<ol class="stage steps">
+<li><h3>Download it</h3><p><a href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg">Get DweckPaste</a> and open the file.</p></li>
+<li><h3>Drag it over</h3><p>Drop DweckPaste onto Applications, then open it from there.</p></li>
+<li><h3>Click Open</h3><p>macOS asks if you’re sure, because it came from the internet. Apple has checked the app for malware.</p></li>
+<li><h3>Let it paste</h3><p>Turn it on in System Settings &gt; Privacy &amp; Security &gt; Accessibility.</p></li>
+</ol>
+<div class="perm"><div><h3>Why it needs Accessibility</h3><p>macOS requires that permission for any app that presses ⌘V for you, and the ⌘V list depends on it. Without it, formatting still works and you can still copy from your history. You just press ⌘V yourself.</p></div>
+<div class="win" role="img" aria-label="The Accessibility list in System Settings, with DweckPaste turned on"><div class="bar">Accessibility</div><div class="set"><p>Allow the applications below to control your computer.</p><div><img src="/assets/icon.svg" alt="" width="32" height="32">DweckPaste<span class="sw2"></span></div></div></div></div>
+</section>
+
+<section class="sec" id="questions">
+<div class="head"><h2>Questions</h2></div>
+<div class="stage qa">
+<details><summary>What does it cost?</summary><p>Nothing. It’s free to download, and there’s no account to make.</p></details>
+<details><summary>Is it finished?</summary><p>It’s in beta, so expect changes. If something pastes badly, <a href="https://github.com/mattmahowald/DweckPaste/issues">open an issue</a> and say which app you copied from and which you pasted into.</p></details>
+<details><summary>Will it change copies I want left alone?</summary><p>It leaves files, pictures and copies from Word, Excel, PowerPoint, Outlook and OneNote alone. Pasting back into the app you copied from skips the formatting and the tidying. Your history always keeps the original copy.</p></details>
+<details><summary>Does it work when half the internet is down?</summary><p>Yes. Your clipboard doesn’t route through anyone’s edge network. Pasting, formatting, history and search all happen on your Mac. Link previews will have to wait for somebody to roll back a config file.</p></details>
+<details><summary>How do updates work?</summary><p>When there’s a new version, a dot appears on the menu bar icon. Open the menu and choose Update to…, and it downloads the new version, checks that it really is DweckPaste and reopens. Your history, settings and permissions are kept.</p></details>
+<details><summary>How do I remove it?</summary><p>Quit DweckPaste and drag it to the Trash. To delete your history too, delete the folder <code>~/Library/Application Support/DweckPaste</code>.</p></details>
+</div>
+</section>
+<section class="end on-teal"><h2>Go on, copy something.</h2><a class="btn" href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a></section>
+</main>
+<footer class="foot on-teal" style="background:var(--teal-deep)">
+<p>DweckPaste is in beta. If something pastes badly, <a href="https://github.com/mattmahowald/DweckPaste/issues">tell us which app</a>.</p>
+<a href="/guide/">Guide</a><a href="/privacy/">Privacy</a><a href="https://github.com/mattmahowald/DweckPaste/releases">Releases</a><a href="https://github.com/mattmahowald/DweckPaste">GitHub</a>
+</footer>
+</body>
+</html>
