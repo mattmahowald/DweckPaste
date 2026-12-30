@@ -315,5 +315,60 @@ enum SelfTest {
             print("finished"); fflush(stdout); pb.releaseGlobally(); NSApp.terminate(nil)
         }
     }
+
+    /// DWECK_UPDATE_SHOTS=<folder> draws what the updater shows, from the real answer GitHub gives: what "Check for Updates…" says,
+    /// and with DWECK_UPDATE_FROM=0.1.0 as well, first the menu bar icon in each of its states and the open menu.
+    static func update(_ app: AppDelegate, _ item: NSStatusItem, _ dir: String) {
+        func write(_ r: NSBitmapImageRep, _ n: String) { try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n).png")) }
+        // The menu bar is see-through, so the icon gets a plain colour behind it.
+        func icon(_ v: NSView, _ n: String, dark: Bool) {
+            let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+            v.cacheDisplay(in: v.bounds, to: r)
+            let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: r.pixelsWide, pixelsHigh: r.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: out)
+            let all = NSRect(x: 0, y: 0, width: r.pixelsWide, height: r.pixelsHigh)
+            NSColor(white: dark ? 0.16 : 0.9, alpha: 1).setFill(); all.fill()
+            r.draw(in: all, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            write(out, n)
+        }
+        // A menu draws nothing into a view's own picture, so this asks the window server for one of this app's own windows.
+        func window(_ w: NSWindow?, _ n: String) {
+            typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+            guard let w, let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+                  let i = unsafeBitCast(f, to: Capture.self)(.null, 1 << 3, UInt32(w.windowNumber), 1)?.takeRetainedValue() else { print("no picture of \(n)"); return }
+            write(NSBitmapImageRep(cgImage: i), n)
+        }
+        // A menu or an alert holds the main thread while it is open, so its picture is taken from a timer inside it.
+        func later(_ s: Double, _ f: @escaping () -> Void) { RunLoop.main.add(Timer(timeInterval: s, repeats: false) { _ in f() }, forMode: .common) }
+        func check() {
+            later(5) { window(NSApp.modalWindow, "check"); print("finished"); fflush(stdout); exit(0) }
+            let i = app.updater.checkItem
+            NSApp.sendAction(i.action!, to: i.target, from: i)
+        }
+        guard ProcessInfo.processInfo.environment["DWECK_UPDATE_FROM"] != nil else { later(1, check); return }
+        let redraw = app.updater.changed
+        app.updater.changed = {
+            redraw()
+            guard app.updater.available != nil, let b = item.button else { return }
+            print("icon: \(b.image?.accessibilityDescription ?? "")\ntooltip: \(b.toolTip ?? "")")
+            // The dot is part of the picture, so it goes with every state the icon has: here, pasting in order and paused.
+            let real = b.image, stack = NSImage(systemSymbolName: "square.stack.3d.up.fill", accessibilityDescription: nil); stack?.isTemplate = true
+            for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                b.appearance = NSAppearance(named: look)
+                for (state, image, off) in [("", real, false), ("-pasting-in-order", app.updater.badged(stack), false), ("-paused", real, true)] {
+                    b.image = image; b.appearsDisabled = off; b.display(); icon(b, "icon\(state)-\(name)", dark: look == .darkAqua)
+                }
+            }
+            b.appearance = nil; b.image = real; b.appearsDisabled = false
+            later(1) {
+                print("menu: " + app.menu(options: false).items.map(\.title).filter { !$0.isEmpty }.joined(separator: " | "))
+                window(NSApp.windows.filter { $0.isVisible && $0.className.contains("Menu") }.max { $0.frame.height < $1.frame.height }, "menu")
+                item.menu?.cancelTracking(); later(0.5, check)
+            }
+            b.performClick(nil)
+        }
+    }
 }
 #endif
