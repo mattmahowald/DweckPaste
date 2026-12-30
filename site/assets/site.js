@@ -21,7 +21,7 @@
   }
   function show(raw) {
     const here = $$("main > *").find(s => s.getBoundingClientRect().bottom > 80), was = here?.getBoundingClientRect().top;
-    root.classList.remove("intro"); $$("i", keys || root).forEach(k => k.classList.remove("down"));
+    root.classList.remove("intro", "keys-in"); $$("i", keys || root).forEach(k => k.classList.remove("down"));
     root.classList.toggle("raw", raw); root.classList.toggle("pasted", !raw);
     if (flip) { flip.innerHTML = raw ? "<kbd>⌘V</kbd> <span>Paste this page</span>" : "<kbd>⌘Z</kbd> <span>Undo paste</span>"; }
     keys?.setAttribute("aria-label", raw ? "Paste this page" : "Undo the paste, and see this page as it was copied");
@@ -33,7 +33,10 @@
   if (flip) { flip.hidden = false; flip.onclick = () => isRaw() ? paste() : show(true); }
   if (keys) keys.onclick = () => isRaw() ? paste() : show(true);
   if (root.classList.contains("intro")) {
-    const then = (ms, f) => setTimeout(() => { if (root.classList.contains("intro")) f(); }, Math.max(0, ms - performance.now()));
+    // Timed from when the page appeared, not from when it started loading, so a slow connection still sees all of it.
+    const seen = performance.getEntriesByType("paint")[0]?.startTime ?? performance.now();
+    const then = (ms, f) => setTimeout(() => { if (root.classList.contains("intro")) f(); }, Math.max(0, seen + ms - performance.now()));
+    then(1400, () => root.classList.add("keys-in"));
     then(2000, () => keys.firstElementChild.classList.add("down"));
     then(2280, () => keys.lastElementChild.classList.add("down"));
     then(2420, paste);

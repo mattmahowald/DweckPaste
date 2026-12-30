@@ -346,7 +346,8 @@ tbody th{font-weight:650;width:25%}
 .raw .desk{background:#ddd}
 
 /* On load: two keys drop onto the mess, press themselves, and the page is pasted out from under the V. */
-.intro .keys{position:fixed;z-index:30;left:50%;top:50%;translate:-50% -50%;font:600 min(29vw,34svh,300px)/1 var(--sans);gap:.09em;filter:drop-shadow(0 .1em .16em rgba(0,0,0,.5));animation:drop .42s 1.4s cubic-bezier(.2,1.5,.45,1) both}
+.intro .keys{position:fixed;z-index:30;left:50%;top:50%;translate:-50% -50%;font:600 min(29vw,34svh,300px)/1 var(--sans);gap:.09em;filter:drop-shadow(0 .1em .16em rgba(0,0,0,.5));visibility:hidden}
+.keys-in .keys{visibility:visible;animation:drop .42s cubic-bezier(.2,1.5,.45,1) both}
 .intro .keys i{background:var(--teal-deep);color:#fff;border:0;width:1.06em;border-radius:.19em;box-shadow:inset 0 0 0 max(1px,.008em) rgba(255,255,255,.3),0 .055em 0 #0b323b}
 .intro .keys i.down{transform:translateY(.05em) scale(.965);background:#1f7284;box-shadow:inset 0 0 0 max(2px,.014em) #fff,0 .005em 0 #0b323b}
 .intro .say1 .k::before{content:"⌘V" / ""}
