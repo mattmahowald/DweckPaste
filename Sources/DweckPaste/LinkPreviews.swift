@@ -4,7 +4,7 @@ import PasteCore
 /// Looks up a link's title and picture the first time its card is shown. No cookies are sent or kept, and nothing on the page is run.
 final class LinkPreviews: NSObject, URLSessionTaskDelegate {
     static let shared = LinkPreviews()
-    private var tried = Set<Int64>()
+    private var tried: [Int64: URL] = [:]
     private lazy var session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false; c.httpCookieAcceptPolicy = .never; c.urlCredentialStorage = nil
@@ -15,7 +15,8 @@ final class LinkPreviews: NSObject, URLSessionTaskDelegate {
 
     /// `done` runs on the main thread when something was found.
     func load(_ c: Clip, into h: History, done: @escaping () -> Void) {
-        guard Prefs.d.bool(forKey: Key.previews), c.page == nil, let u = c.link, Page.isSafeToVisit(u), tried.insert(c.id).inserted else { return }
+        guard Prefs.d.bool(forKey: Key.previews), c.page == nil, let u = c.link, Page.isSafeToVisit(u), tried[c.id] != u else { return }
+        tried[c.id] = u
         Task {
             // Offline or refused: try again next time the app runs.
             guard let (d, r) = try? await get(u, most: 600_000, until: "</head>"), let at = r.url else { return }
@@ -25,11 +26,17 @@ final class LinkPreviews: NSObject, URLSessionTaskDelegate {
                 title = found.title
                 if let i = found.image, let (p, ir) = try? await get(i, most: 5_000_000), ir.statusCode == 200, ir.mimeType?.hasPrefix("image/") == true { picture = p }
             }
-            await MainActor.run { [title, picture] in h.setPage(c.id, title, picture); done() }
+            await MainActor.run { [title, picture] in
+                guard tried[c.id] == u else { return }
+                tried[c.id] = nil
+                guard Prefs.d.bool(forKey: Key.previews), h.setPage(c.id, title, picture, for: u) else { return }
+                done()
+            }
         }
     }
 
     private func get(_ u: URL, most: Int, until end: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        guard Page.isSafeToVisit(u) else { throw URLError(.badURL) }
         let (bytes, r) = try await session.bytes(from: u)
         guard let r = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         var d = Data(); let stop = end.map { Data($0.utf8) }
@@ -44,6 +51,6 @@ final class LinkPreviews: NSObject, URLSessionTaskDelegate {
 
     /// A public link mustn't lead to something on the local network.
     func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest q: URLRequest, completionHandler done: @escaping (URLRequest?) -> Void) {
-        done(q.url.map(Page.isPublic) == true ? q : nil)
+        done(q.url.map(Page.isSafeToVisit) == true ? q : nil)
     }
 }

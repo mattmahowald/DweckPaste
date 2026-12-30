@@ -28,33 +28,35 @@ public enum Markdown {
 
     static func split(_ t: String) -> [String] {
         t.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-            .replacingOccurrences(of: "\t", with: "    ").replacingOccurrences(of: "\u{00A0}", with: " ")
             .components(separatedBy: "\n")
     }
 
     static func isBlank(_ s: String) -> Bool { s.allSatisfy(\.isWhitespace) }
-    static func indent(_ s: String) -> Int { s.prefix(while: { $0 == " " }).count }
+    // Measure indentation without expanding tabs or replacing nonbreaking spaces inside code.
+    static func indent(_ s: String) -> Int {
+        s.prefix(while: \.isWhitespace).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+    }
 
     struct Marker { var indent: Int; var ordered: Bool; var number: Int; var width: Int; var content: String }
 
     static func marker(_ line: String) -> Marker? {
         if isRule(line) { return nil }
         let ind = indent(line)
-        let rest = line.dropFirst(ind)
+        let rest = line.drop(while: \.isWhitespace)
         guard let c = rest.first else { return nil }
         if "-*+–".contains(c) || Bullets.glyphs.contains(c) {
             let after = rest.dropFirst()
-            guard after.first == " " else { return nil }
-            let sp = after.prefix(while: { $0 == " " }).count
+            guard after.first?.isWhitespace == true else { return nil }
+            let sp = after.prefix(while: \.isWhitespace).count
             guard after.count > sp else { return nil }
             return Marker(indent: ind, ordered: false, number: 0, width: 1 + sp, content: String(after.dropFirst(sp)))
         }
         let digits = rest.prefix(while: { $0.isASCII && $0.isNumber })
         guard (1...3).contains(digits.count) else { return nil }
         let after = rest.dropFirst(digits.count)
-        guard let p = after.first, p == "." || p == ")", after.dropFirst().first == " " else { return nil }
+        guard let p = after.first, p == "." || p == ")", after.dropFirst().first?.isWhitespace == true else { return nil }
         let body = after.dropFirst()
-        let sp = body.prefix(while: { $0 == " " }).count
+        let sp = body.prefix(while: \.isWhitespace).count
         guard body.count > sp else { return nil }
         return Marker(indent: ind, ordered: true, number: Int(digits) ?? 1,
                       width: digits.count + 1 + sp, content: String(body.dropFirst(sp)))
@@ -64,7 +66,7 @@ public enum Markdown {
         guard indent(line) < 4 else { return nil }
         let t = line.trimmingCharacters(in: .whitespaces)
         let n = t.prefix(while: { $0 == "#" }).count
-        guard (1...6).contains(n), t.dropFirst(n).first == " " else { return nil }
+        guard (1...6).contains(n), t.dropFirst(n).first?.isWhitespace == true else { return nil }
         var body = t.dropFirst(n).trimmingCharacters(in: .whitespaces)
         if let r = body.range(of: #"\s+#+$"#, options: .regularExpression) { body.removeSubrange(r) }
         return body.isEmpty ? nil : (n, body)
@@ -77,7 +79,7 @@ public enum Markdown {
     }
 
     static func fence(_ line: String) -> String? {
-        let t = line.drop(while: { $0 == " " })
+        let t = line.drop(while: \.isWhitespace)
         for c in ["`", "~"] as [Character] {
             let n = t.prefix(while: { $0 == c }).count
             if n >= 3 && !t.dropFirst(n).contains(c) { return String(repeating: c, count: n) }
@@ -107,7 +109,14 @@ public enum Markdown {
         }
     }
 
-    static func dedent(_ line: String, _ n: Int) -> String { String(line.dropFirst(min(n, indent(line)))) }
+    static func dedent(_ line: String, _ n: Int) -> String {
+        var rest = line[...], remaining = n
+        while remaining > 0, let c = rest.first, c.isWhitespace {
+            remaining -= c == "\t" ? 4 : 1
+            rest.removeFirst()
+        }
+        return String(rest)
+    }
 
     static func blocks(_ lines: [String]) -> [Block] {
         var out: [Block] = [], para: [String] = [], i = 0
@@ -146,11 +155,11 @@ public enum Markdown {
                 out.append(.table(rows: rows, hasHeader: true))
                 continue
             }
-            if line.drop(while: { $0 == " " }).hasPrefix(">") {
+            if line.drop(while: \.isWhitespace).hasPrefix(">") {
                 flush()
                 var inner: [String] = []
                 while i < lines.count, !isBlank(lines[i]) {
-                    var t = String(lines[i].drop(while: { $0 == " " }))
+                    var t = String(lines[i].drop(while: \.isWhitespace))
                     if t.hasPrefix(">") { t.removeFirst(); if t.hasPrefix(" ") { t.removeFirst() } }
                     else if marker(t) != nil || heading(t) != nil { break }
                     inner.append(t); i += 1
@@ -173,7 +182,7 @@ public enum Markdown {
             i += 1
             while i < lines.count {
                 let l = lines[i]
-                if isBlank(l) { blank = true; body.append(""); i += 1; continue }
+                if isBlank(l) { blank = true; body.append(dedent(l, m.indent + m.width)); i += 1; continue }
                 let ind = indent(l)
                 // Nested content may be indented less than CommonMark asks for: chat apps often use two spaces.
                 let nested = ind >= m.indent + 2

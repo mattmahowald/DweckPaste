@@ -209,7 +209,7 @@ struct CardView: View {
         if clip.secret {
             VStack(spacing: Theme.Space.sm) {
                 Image(systemName: "key.fill").font(Theme.Fonts.glyph).foregroundStyle(.tertiary)
-                Text("Disappears after one paste").font(Theme.Fonts.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text("One paste with DweckPaste").font(Theme.Fonts.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .padding(Theme.Space.md)
         } else if clip.kind == .image {
@@ -266,7 +266,7 @@ struct PreviewView: View {
                 Spacer()
                 Text([from.name, clip.ago, clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Fonts.callout).foregroundStyle(.secondary).lineLimit(1)
             }
-            if clip.secret { Text("Hidden. It disappears after one paste.").foregroundStyle(.secondary) }
+            if clip.secret { Text("Hidden until pasted with DweckPaste or expired.").foregroundStyle(.secondary) }
             else if clip.link != nil {
                 if let image { picture(image) }
                 if let t = clip.page, !t.isEmpty { Text(t).font(Theme.Fonts.title).lineLimit(2) }

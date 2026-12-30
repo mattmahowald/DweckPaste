@@ -7,8 +7,8 @@ final class PictureReader {
     private let history: History
     private let queue = DispatchQueue(label: "local.dweckpaste.picturetext", qos: .utility)
     private var busy = false
-    /// Pictures already handed over in this run, in case saving their result failed.
-    private var tried = Set<Int64>()
+    // Successful writes leave the unread index. Only failures need to be skipped this run.
+    private var failed = Set<Int64>()
     /// Runs on the main thread each time a picture's text has been saved.
     var done: (() -> Void)?
     /// A breath between pictures keeps a big backlog from keeping the Mac busy.
@@ -19,16 +19,21 @@ final class PictureReader {
     /// Call on the main thread after a copy, at launch, and when the setting changes.
     func wake() {
         guard !busy, Prefs.d.bool(forKey: Key.pictureText) else { return }
-        guard let id = history.unread(tried.count + 1).first(where: { !tried.contains($0) }) else { return }
-        tried.insert(id)
-        guard let picture = history.clip(id: id)?.image else { wake(); return }
+        while let id = history.unread(failed.count + 1).first(where: { !failed.contains($0) }) {
+            guard let picture = history.clip(id: id)?.image else { failed.insert(id); continue }
+            read(picture, id: id)
+            return
+        }
+    }
+
+    private func read(_ picture: Data, id: Int64) {
         busy = true
         queue.async { [weak self] in
             let words = PictureText.read(picture)
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.history.setWords(id, words)
-                self.done?()
+                if self.history.setWords(id, words) { self.done?() }
+                else { self.failed.insert(id) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.pause) { self.busy = false; self.wake() }
             }
         }

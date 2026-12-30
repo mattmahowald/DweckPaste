@@ -8,7 +8,7 @@ public enum Format: String, CaseIterable, Codable {
         case .rich: return "Rich text"
         case .markdown: return "Markdown"
         case .plain: return "Clean plain text"
-        case .original: return "Leave unchanged"
+        case .original: return "Keep original format"
         }
     }
 }

@@ -8,8 +8,9 @@ final class Store {
     let file: URL?
     private static let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
-    /// Fails when the file can't be opened or isn't a healthy history.
-    init?(file: URL?) {
+    enum OpenError: Error { case damaged, unavailable }
+
+    init(file: URL?) throws {
         self.file = file
         let fm = FileManager.default
         if let file {
@@ -17,17 +18,22 @@ final class Store {
             // Readable by this user only, from the start. SQLite gives its side files the same permissions.
             if !fm.fileExists(atPath: file.path) { fm.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
         }
-        guard sqlite3_open(file?.path ?? ":memory:", &db) == SQLITE_OK else { sqlite3_close_v2(db); return nil }
+        func failure() -> OpenError {
+            let rc = sqlite3_errcode(db)
+            close()
+            return rc == SQLITE_CORRUPT || rc == SQLITE_NOTADB ? .damaged : .unavailable
+        }
+        guard sqlite3_open(file?.path ?? ":memory:", &db) == SQLITE_OK else { throw failure() }
         sqlite3_busy_timeout(db, 1000)
         // secure_delete overwrites deleted copies instead of leaving them readable in the file.
         guard exec("PRAGMA secure_delete=ON"),
               exec("CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY AUTOINCREMENT, ord INTEGER NOT NULL, at REAL, text TEXT NOT NULL, html BLOB, rtf BLOB)"),
-              exec("CREATE UNIQUE INDEX IF NOT EXISTS clips_ord ON clips(ord)") else { close(); return nil }
+              exec("CREATE UNIQUE INDEX IF NOT EXISTS clips_ord ON clips(ord)") else { throw failure() }
         // Added in 0.1.3, 0.1.5 and, after that, `name` for snippets and `words` for picture text. Older versions ignore these, so going back still works.
         var have = Set<String>()
-        run("SELECT name FROM pragma_table_info('clips')") { have.insert(Self.text($0, 0)) }
-        for (c, t) in [("kind", "INTEGER NOT NULL DEFAULT 0"), ("app", "TEXT"), ("pin", "INTEGER"), ("thumb", "BLOB"), ("data", "BLOB"), ("page", "TEXT"), ("name", "TEXT"), ("words", "TEXT")] where !have.contains(c) {
-            guard exec("ALTER TABLE clips ADD COLUMN \(c) \(t)") else { close(); return nil }
+        guard run("SELECT name FROM pragma_table_info('clips')", row: { have.insert(Self.text($0, 0)) }) else { throw failure() }
+        for (c, t) in [("kind", "INTEGER NOT NULL DEFAULT 0"), ("app", "TEXT"), ("pin", "INTEGER"), ("thumb", "BLOB"), ("data", "BLOB"), ("page", "TEXT"), ("name", "TEXT"), ("words", "TEXT"), ("files", "BLOB"), ("sensitive", "INTEGER NOT NULL DEFAULT 0")] where !have.contains(c) {
+            guard exec("ALTER TABLE clips ADD COLUMN \(c) \(t)") else { throw failure() }
         }
         exec("CREATE INDEX IF NOT EXISTS clips_pin ON clips(pin) WHERE pin IS NOT NULL")
         // Finds the pictures still to be read without going through the whole history.
@@ -55,7 +61,7 @@ final class Store {
             case let v as Int: sqlite3_bind_int64(s, n, Int64(v))
             case let v as Int64: sqlite3_bind_int64(s, n, v)
             case let v as Double: sqlite3_bind_double(s, n, v)
-            case let v as String: let u = Array(v.utf8); sqlite3_bind_text(s, n, u.isEmpty ? "" : String(decoding: u, as: UTF8.self), Int32(u.count), Self.copy)
+            case let v as String: sqlite3_bind_text(s, n, v, Int32(v.utf8.count), Self.copy)
             case let v as Data: _ = v.withUnsafeBytes { sqlite3_bind_blob(s, n, $0.baseAddress, Int32(v.count), Self.copy) }
             default: sqlite3_bind_null(s, n)
             }
@@ -69,13 +75,20 @@ final class Store {
         }
     }
 
+    var insertedID: Int64 { sqlite3_last_insert_rowid(db) }
+
+    /// An UPDATE or DELETE targeting a single item must actually find it.
+    func change(_ sql: String, _ args: [Any?]) -> Bool {
+        run(sql, args) && sqlite3_changes(db) == 1
+    }
+
     func number(_ sql: String, _ args: [Any?] = []) -> Int { var n = 0; run(sql, args) { n = Int(sqlite3_column_int64($0, 0)) }; return n }
 
     /// Copies everything into `other`, replacing what is there.
     func copy(to other: Store) -> Bool {
         guard let b = sqlite3_backup_init(other.db, "main", db, "main") else { return false }
-        sqlite3_backup_step(b, -1)
-        return sqlite3_backup_finish(b) == SQLITE_OK
+        let result = sqlite3_backup_step(b, -1)
+        return sqlite3_backup_finish(b) == SQLITE_OK && result == SQLITE_DONE
     }
 
     static func text(_ s: OpaquePointer, _ c: Int32) -> String {

@@ -14,7 +14,7 @@ final class SettingsTabs: NSTabViewController {
         add("Formatting", "textformat", RulesView(rules: rules))
         add("Shortcuts", "keyboard", ShortcutsPane())
         add("History", "clock", HistoryPane(history: history))
-        add("Privacy", "hand.raised", PrivacyPane())
+        add("Privacy", "hand.raised", PrivacyPane(history: history))
         // Reopens where it was left, as System Settings does.
         let i = Prefs.d.integer(forKey: Self.last)
         if tabViewItems.indices.contains(i) { selectedTabViewItemIndex = i }
@@ -22,7 +22,7 @@ final class SettingsTabs: NSTabViewController {
     required init?(coder: NSCoder) { fatalError() }
 
     private func add<V: View>(_ title: String, _ icon: String, _ view: V) {
-        let c = NSHostingController(rootView: view)
+        let c = NSHostingController(rootView: view.defaultAppStorage(Prefs.d))
         c.sizingOptions = .preferredContentSize      // the window follows the pane as rows come and go
         c.title = title
         let t = NSTabViewItem(viewController: c)
@@ -243,6 +243,7 @@ struct HistoryPane: View {
 }
 
 struct PrivacyPane: View {
+    @ObservedObject var history: History
     @AppStorage(Key.save) private var save = true
     @AppStorage(Key.passwords) private var passwords = HistoryOptions.Passwords.once.rawValue
     @AppStorage(Key.previews) private var previews = true
@@ -256,15 +257,16 @@ struct PrivacyPane: View {
                     Text("Like other copies").tag(HistoryOptions.Passwords.always.rawValue)
                 } label: {
                     Text("Keep passwords")
-                    Text(passwords == HistoryOptions.Passwords.always.rawValue ? "Saved to disk, readable by anyone using this account." : passwords == HistoryOptions.Passwords.once.rawValue ? "Never saved to disk. Gone after 5 minutes if not pasted." : "Copies marked as passwords are ignored.")
+                    Text(passwords == HistoryOptions.Passwords.always.rawValue ? "Visible in history and saved to disk when saving is on." : passwords == HistoryOptions.Passwords.once.rawValue ? "In memory until DweckPaste pastes it or 5 minutes pass. Other pastes can go undetected." : "Copies marked as passwords are ignored.")
                 }
                 Toggle(isOn: $save) {
                     Text("Save history to disk")
-                    Text("Stored on this Mac, unencrypted. Turning this off deletes the saved file.")
+                    Text("Stored on this Mac, unencrypted. Turning this off deletes the active history file. Earlier recovery files are kept.")
                 }
+                if let warning = history.storageWarning { Text(warning).foregroundStyle(.red) }
                 Toggle(isOn: $previews) {
                     Text("Show link previews")
-                    Text("Visits a copied link’s website to get its title and picture. Private links are skipped.")
+                    Text("Visits a copied link’s website to get its title and picture. Skips links that look private.")
                 }
             }
             IgnoredApps()

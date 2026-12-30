@@ -46,11 +46,11 @@ extension Array where Element == Run {
             if let last = out.last, last.sameStyle(as: r) { out[out.count - 1].text += r.text }
             else { out.append(r) }
         }
-        while let f = out.first {
+        while let f = out.first, !f.code {
             let t = String(f.text.drop(while: \.isWhitespace))
             if t.isEmpty { out.removeFirst() } else { out[0].text = t; break }
         }
-        while let l = out.last {
+        while let l = out.last, !l.code {
             var t = l.text
             while t.last?.isWhitespace == true { t.removeLast() }
             if t.isEmpty { out.removeLast() } else { out[out.count - 1].text = t; break }
