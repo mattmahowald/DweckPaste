@@ -3,3 +3,5 @@ DweckPaste.app/
 DweckPasteTest.app/
 *.dmg
 .screenshots/
+.worktrees/
+.claude/worktrees/
