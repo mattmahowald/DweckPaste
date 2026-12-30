@@ -12,13 +12,13 @@ public enum Page {
         if title.isEmpty, let m = titleRE.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)) { title = HTML.unescape(String(html[Range(m.range(at: 1), in: html)!])) }
         title = String(title.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200))
         let image = (meta["og:image:secure_url"] ?? meta["og:image"] ?? meta["twitter:image"]).flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
-        return (title, image.flatMap { isPublic($0) ? $0 : nil })
+        return (title, image.flatMap { isSafeToVisit($0) ? $0 : nil })
     }
     private static let tagRE = try! NSRegularExpression(pattern: #"<meta\s([^>]*)>"#, options: .caseInsensitive)
     private static let titleRE = try! NSRegularExpression(pattern: #"<title[^>]*>([^<]*)</title"#, options: .caseInsensitive)
 
     /// Secure, and on the public internet as far as its name shows.
-    public static func isPublic(_ u: URL) -> Bool {
+    private static func isPublic(_ u: URL) -> Bool {
         guard u.scheme?.lowercased() == "https", u.user == nil, u.password == nil, u.port == nil || u.port == 443, let h = u.host?.lowercased() else { return false }
         let end = h.split(separator: ".").last.map(String.init) ?? ""
         return h.contains(".") && !h.contains(":") && !end.isEmpty && !end.allSatisfy(\.isNumber)

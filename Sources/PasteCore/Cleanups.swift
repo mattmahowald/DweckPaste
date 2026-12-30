@@ -89,8 +89,8 @@ public struct Cleanups: Equatable, Codable {
         var context = Context()
         let out = rs.map { r -> Run in
             var r = r
-            if trackers, let l = r.link { r.link = Self.withoutTrackers(l) }
             if r.code { context.before = r.text.last ?? context.before; return r }
+            if trackers, let l = r.link { r.link = Self.withoutTrackers(l) }
             r.text = characters(r.text, &context)
             if spacing { r.text = r.text.replacingOccurrences(of: #"\n([ \t]*\n){2,}"#, with: "\n\n", options: .regularExpression) }
             return r
@@ -126,7 +126,7 @@ public struct Cleanups: Equatable, Codable {
             }
             if Self.codeTags.contains(name), !tag.hasSuffix("/>") { code = max(0, code + (closing ? -1 : 1)) }
             if HTML.blockTags.contains(name) || name == "br" { context = Context() }
-            if trackers, name == "a", !closing { tag = Self.cleanHref(tag) }
+            if trackers, code == 0, name == "a", !closing { tag = Self.cleanHref(tag) }
             out += tag
         }
         return out

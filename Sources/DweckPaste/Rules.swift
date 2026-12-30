@@ -17,7 +17,7 @@ final class Rules: ObservableObject {
     private let key = "rules", usualKey = "cleanups", ownKey = "appCleanups"
 
     @Published var map: [String: Format] {
-        didSet { UserDefaults.standard.set(map.mapValues(\.rawValue), forKey: key) }
+        didSet { Prefs.d.set(map.mapValues(\.rawValue), forKey: key) }
     }
 
     /// Clean-ups for every app that hasn't been given its own.
@@ -26,13 +26,13 @@ final class Rules: ObservableObject {
     @Published var own: [String: Cleanups] { didSet { save(own, ownKey) } }
 
     init() {
-        let d = UserDefaults.standard, saved = d.dictionary(forKey: key) as? [String: String]
+        let d = Prefs.d, saved = d.dictionary(forKey: key) as? [String: String]
         map = saved?.compactMapValues(Format.init) ?? Self.defaults
         func read<T: Decodable>(_ k: String) -> T? { d.data(forKey: k).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
         usual = read(usualKey) ?? .standard
         own = read(ownKey) ?? [:]
     }
-    private func save<T: Encodable>(_ v: T, _ k: String) { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: k) }
+    private func save<T: Encodable>(_ v: T, _ k: String) { Prefs.d.set(try? JSONEncoder().encode(v), forKey: k) }
 
     subscript(id: String?) -> Format { id.flatMap { map[$0] } ?? .original }
     func cleanups(for id: String?) -> Cleanups { id.flatMap { own[$0] } ?? usual }

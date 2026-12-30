@@ -19,7 +19,7 @@ enum Showcase {
         add(Clip(text: notes), "com.anthropic.claudefordesktop")
         let pb = NSPasteboard(name: .init("local.dweckpaste.showcase")), i = NSPasteboardItem()
         i.setString("sample", forType: .string); pb.clearContents(); pb.writeObjects([i])
-        h.record(pb, app: "com.apple.Passwords", secret: true); pb.releaseGlobally()
+        h.record(pb, app: "com.apple.Passwords"); pb.releaseGlobally()
         h.pin(pin, true)
         _ = h.addSnippet(name: "Email sign-off", text: "Best,\nSam Rivera\nOperations · 555 0100")
         return h

@@ -8,7 +8,6 @@ public struct PasteStack: Equatable {
     public private(set) var active = false
     public init() {}
 
-    public var next: Int64? { ids.first }
     public mutating func start() { active = true }
     public mutating func stop() { ids = []; active = false }
 
@@ -35,12 +34,10 @@ extension Clip {
         guard !parts.isEmpty else { return nil }
         func trimmed(_ t: String) -> String { var t = t; while t.last?.isNewline == true { t.removeLast() }; return t }
         var c = Clip(text: parts.map { trimmed($0.text) }.joined(separator: "\n"))
-        // Plain copies stay plain. Once one part has formatting, the whole block is written out again,
-        // so each part keeps its lists and bold when the block is converted for the app it lands in.
-        guard parts.contains(where: { $0.html != nil }) else { return c }
-        let blocks = parts.flatMap { p in
-            Converter.read(html: p.html.map { String(decoding: $0, as: UTF8.self) }, plain: p.text) ?? paragraphs(trimmed(p.text))
-        }
+        // Parse each part independently so a line can't flow into the previous paragraph or list.
+        let parsed = parts.map { Converter.read(html: $0.html.map { String(decoding: $0, as: UTF8.self) }, plain: $0.text) }
+        guard parsed.contains(where: { $0 != nil }) else { return c }
+        let blocks = zip(parts, parsed).flatMap { part, blocks in blocks ?? paragraphs(trimmed(part.text)) }
         c.html = Data(HTMLOut.render(blocks).utf8)
         return c
     }
@@ -52,19 +49,5 @@ extension Clip {
             if line.allSatisfy(\.isWhitespace) { if out.last?.isEmpty == false { out.append([]) } } else { out[out.count - 1].append(String(line)) }
         }
         return out.filter { !$0.isEmpty }.map { .paragraph([Run($0.joined(separator: "\n"))]) }
-    }
-}
-
-extension History {
-    /// These copies in this order, as lists show them: no formatting, no picture, and nothing of a password.
-    /// Ones that are no longer here are left out.
-    public func listed(_ ids: [Int64]) -> [Clip] {
-        ids.compactMap { id in
-            guard var c = clip(id: id) else { return nil }
-            c.html = nil; c.rtf = nil; c.image = nil
-            c.text = c.secret ? "" : String(c.text.prefix(1500))
-            if c.secret { c.length = 0 }
-            return c
-        }
     }
 }

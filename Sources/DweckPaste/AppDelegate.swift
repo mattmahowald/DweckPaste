@@ -6,7 +6,12 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let rules = Rules()
-    lazy var history = History(file: Prefs.historyFile, options: Prefs.history)
+    lazy var history: History = {
+        #if DEBUG
+        if Self.staged { return History(file: nil, options: Prefs.history) }
+        #endif
+        return History(file: Prefs.historyFile, options: Prefs.history)
+    }()
     lazy var bar = Bar(history: history)
     lazy var simple = SimpleList(history: history)
     lazy var editor = Editor(history: history)
@@ -16,30 +21,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     /// A run that only checks or draws: it keeps to its own clipboard and shows no welcome.
     static let staged = ["DWECK_SELFTEST", "DWECK_PICTURES", "DWECK_SETTINGS", "DWECK_GALLERY", "DWECK_GLASS", "DWECK_UPDATE_TEST"].contains { ProcessInfo.processInfo.environment[$0] != nil }
-    let pb = staged ? NSPasteboard(name: .init("local.dweckpaste.selftest")) : NSPasteboard.general
+    let pb = staged ? NSPasteboard.withUniqueName() : NSPasteboard.general
     #else
     let pb = NSPasteboard.general
     #endif
-    lazy var watcher = Watcher(pb, front: front?.bundleIdentifier) { [rules] in rules[$0] }
+    lazy var watcher = Watcher(pb, front: front?.bundleIdentifier, history: history) { [rules] in rules[$0] }
     private var item: NSStatusItem!
     private var timer: Timer?
     private var window: NSWindow?
     private var welcomeWindow: NSWindow?
     private var front = NSWorkspace.shared.frontmostApplication   // last active app other than this one
     private(set) var hotKeys: [String: HotKey] = [:]
-    private var active: [String: Shortcut] = [:]
-    private var current: Int64?                                   // the item on the clipboard, when it is in the history
+    private var attempted: [String: Shortcut] = [:]
     private var swapped = false                                   // this menu was opened with the swap click
     private var asked = false
-    private var pasting = false
-    private var recorded = true                                   // the current copy is in the history
+    private var recordingShortcut = false
     private var skipNext = false
     private(set) var stack = PasteStack()                         // copies waiting to be pasted one after another
     private var stackEscape: HotKey?
+    private var simpleTarget: pid_t?
 
     private static let jumpcut = "net.sf.Jumpcut"
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        #if DEBUG
+        if Self.staged {
+            Keyboard.trusted = { true }
+            Keyboard.press = { _ in true }
+            Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
+            Held.modifiers = { [] }; Held.escape = { false }
+            Prefs.d.set(false, forKey: Key.previews)
+            watcher.activated("local.dweckpaste.source")
+        }
+        #endif
         Prefs.register()
         if runningFromDisk { return }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -47,17 +61,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.action = #selector(clicked)
         item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
 
+        watcher.shouldRecord = { [weak self] in
+            guard let self else { return false }
+            return !Prefs.d.bool(forKey: Key.historyPaused) && !self.skipNext
+                && !(Prefs.d.stringArray(forKey: Key.ignored) ?? []).contains(self.watcher.front ?? "")
+        }
         watcher.onCopy = { [weak self] in
             guard let self else { return }
-            let app = self.watcher.front
-            // A password manager emptying the clipboard means the password should go too.
-            if let c = self.current, self.history.isSecret(c), self.pb.string(forType: .string)?.isEmpty ?? true { self.history.delete(c) }
-            let secret = Prefs.passwordApps.contains(app ?? "")
-            self.recorded = !Prefs.d.bool(forKey: Key.historyPaused) && !self.skipNext && !(Prefs.d.stringArray(forKey: Key.ignored) ?? []).contains(app ?? "")
-                && self.history.record(self.pb, app: app, secret: secret)
-            self.current = self.recorded ? self.history.latest : nil
             if self.skipNext { self.skipNext = false; self.updateIcon() }
-            if self.stack.active, self.recorded, let id = self.history.latest { self.stack.add(id); self.stackChanged() }
+            if self.stack.active, let id = self.watcher.current { self.stack.add(id); self.stackChanged() }
             if self.bar.isVisible { self.bar.model.arrived() }
             self.reader.wake()
         }
@@ -77,21 +89,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bar.edit = { [weak self] id in self?.editor.open(id) }
         editor.saved = { [weak self] id, paste in
             // An edited item that is on the clipboard is put there again, so the old words can't be pasted.
-            if paste { self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) } else if self?.current == id { self?.use(id, paste: false) }
+            if paste { self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) } else if self?.watcher.current == id { self?.use(id, paste: false) }
         }
-        // Passwords are pasted exactly as they were copied.
-        watcher.cleanups = { [rules] front, origin in Prefs.passwordApps.contains(origin ?? "") ? .none : rules.cleanups(for: front) }
+        watcher.cleanups = { [rules] in rules.cleanups(for: $0) }
         bar.snippet = { [weak self] id in self?.snippets.open(id) }
         // Typing a snippet is not pasting into the last app, so a paste there gets the copy as it was made.
         snippets.opened = { [weak self] in self?.watcher.activated(Bundle.main.bundleIdentifier) }
-        recorded = pb.types?.contains(.string) ?? false
         watcher.paused = Prefs.d.bool(forKey: Key.paused)
         applyPrefs()
 
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(self, selector: #selector(activated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            ws.addObserver(self, selector: #selector(applyPrefs), name: name, object: nil)
+            ws.addObserver(self, selector: #selector(retryShortcuts), name: name, object: nil)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(applyPrefs), name: UserDefaults.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(recording(_:)), name: .recordingShortcut, object: nil)
@@ -143,34 +153,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let show = !Prefs.d.bool(forKey: Key.hideIcon)
             if item.isVisible != show { item.isVisible = show }     // setting it saves a default, which calls back here
             updateIcon()
-            if wanted != active && !pasting { register(wanted) }
+            if wanted != attempted && !recordingShortcut { register(wanted) }
             reader.wake()
         }
     }
 
+    @objc func retryShortcuts() {
+        guard !recordingShortcut else { return }
+        let w = wanted
+        if w != attempted || !HotKey.unavailable.isEmpty { register(w) }
+    }
+
     private func register(_ w: [String: Shortcut]) {
-        hotKeys = [:]; active = w
+        hotKeys = [:]; attempted = w
         for (k, s) in w { hotKeys[k] = HotKey(s) { [weak self] in k == Key.simple ? self?.pressedSimple(s) : self?.pressed(s) } }
+        HotKey.unavailable = Set(w.keys).subtracting(hotKeys.keys)
+        if !recordingShortcut, !canQueue { stopStack() }
     }
 
     private func pressed(_ s: Shortcut) {
         // Adding Shift while the simple list is up goes back the other way.
         if simple.holding, !simple.model.searching { simple.step(-1); return }
-        if s.isPlainPaste, editor.isKeyWindow { editor.pasteIntoSearch(); return }
+        if s.isPlainPaste, editor.isKeyWindow { editor.pasteIntoSearch(from: pb); return }
         watcher.noticeCopy()
         // ⌘V still pastes what isn't in the history.
-        if s.isPlainPaste, !bar.isVisible, !recorded || history.count == 0 { pressPaste(after: 0); return }
+        if s.isPlainPaste, !bar.isVisible, watcher.current == nil { pressPaste(after: 0); return }
         bar.pressed(s)
     }
 
     private func pressedSimple(_ s: Shortcut) {
-        if bar.isVisible { bar.pasteIntoSearch(); return }
-        if simple.model.searching { simple.pasteIntoSearch(); return }
-        if editor.isKeyWindow { editor.pasteIntoSearch(); return }
+        if bar.isVisible { bar.pasteIntoSearch(from: pb); return }
+        if simple.model.searching { simple.pasteIntoSearch(from: pb); return }
+        if editor.isKeyWindow { editor.pasteIntoSearch(from: pb); return }
+        // The quick-paste shortcut fires on release. Remember who had focus at key-down.
+        if !simple.holding { simpleTarget = Keyboard.canPaste ? Keyboard.destination() : nil }
         watcher.noticeCopy()
-        let queue = waiting()
-        if !simple.holding, !recorded, queue.isEmpty { pressPaste(after: 0); return }
-        simple.pressed(s, current: queue.first ?? current ?? history.current?.id, queue: queue.isEmpty ? nil : queue)
+        simple.pressed(s, current: watcher.current ?? history.lastUsed, queue: stack.ids.isEmpty ? nil : stack.ids)
     }
 
     // MARK: Pasting in order
@@ -178,23 +196,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The copies still waiting, without any that have left the history since.
     private func waiting() -> [Int64] {
         let was = stack
-        for id in stack.ids where history.clip(id: id) == nil { stack.remove(id) }
+        for id in stack.ids where !history.contains(id) { stack.remove(id) }
         if stack != was { stackChanged() }
         return stack.ids
     }
 
     /// What a quick press pastes: the next copy waiting its turn, or else whatever is on the clipboard.
     private func pasteUsual(after delay: Double) {
-        if let id = waiting().first { use(id, paste: true, after: delay) } else { pressPaste(after: delay) }
+        guard let target = simpleTarget else { NSSound.beep(); return }
+        while let id = stack.ids.first {
+            if history.contains(id) {
+                // A queued paste replaces the clipboard before sending the keystroke.
+                guard Keyboard.destination() == target else { return }
+                use(id, paste: true, after: delay, to: target)
+                return
+            }
+            stack.remove(id); stackChanged()
+        }
+        pressPaste(after: delay, to: target)
     }
 
-    /// From here each new copy waits its turn, and each press of the paste shortcut pastes the oldest one waiting.
+    private var canQueue: Bool { hotKeys[Key.simple] != nil && Keyboard.canPaste }
+
     @objc func toggleStack() {
         if stack.active { stopStack(); return }
+        guard canQueue else { return }
         stack.start(); stackChanged()
-        if !Keyboard.canPaste { Keyboard.askForPermission() }       // only the shortcut can paste them in turn
     }
-    private func pasteInOrder(_ ids: [Int64]) { stack.start(); ids.forEach { stack.add($0) }; stackChanged() }
+    private func pasteInOrder(_ ids: [Int64]) {
+        guard canQueue else { NSSound.beep(); return }
+        stack.start(); ids.forEach { stack.add($0) }; stackChanged()
+    }
     func stopStack() {
         guard stack.active else { return }
         stack.stop(); simple.cancel(); stackChanged()
@@ -213,32 +245,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         use(id, paste: paste, plain: plain)
     }
 
-    /// The shortcut may itself be ⌘V, so it steps aside while the real one goes through.
-    private func pressPaste(after delay: Double) {
-        guard Keyboard.canPaste else { NSSound.beep(); return }
-        pasting = true; register([:])
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Keyboard.paste() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.25) { [self] in pasting = false; applyPrefs() }
-        pasted(after: delay)
-    }
-
-    /// A password lasts for one paste. The app gets a moment to read it before it leaves the clipboard.
-    func pasted(after delay: Double) {
-        guard let c = current, history.isSecret(c) else { return }
-        let n = watcher.changeCount
-        history.delete(c); current = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.8) { [self] in watcher.forget(ifUnchangedSince: n); updateIcon() }
+    /// Wait for the panel to release focus. A new copy or a different destination cancels the paste.
+    func pressPaste(after delay: Double, to destination: pid_t? = nil) {
+        guard Keyboard.canPaste, let target = destination ?? Keyboard.destination() else { NSSound.beep(); return }
+        let generation = watcher.generation
+        let send = { [self] in
+            guard Keyboard.canPaste, Keyboard.destination() == target, watcher.canPaste(generation),
+                  Keyboard.press(target) else { return }
+            if let id = watcher.current, stack.ids.contains(id) { stack.remove(id); stackChanged() }
+            if watcher.consumeSecret() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
+                    watcher.forget(ifUnchangedSince: generation)
+                    updateIcon()
+                }
+            }
+        }
+        if delay == 0 { send() } else { Keyboard.schedule(delay, send) }
     }
 
     private static let secretLife = 300.0
     func dropOldPasswords(olderThan s: Double = secretLife) {
         let gone = history.expireSecrets(olderThan: s)
-        if let c = current, gone.contains(c) { current = nil; watcher.forgetAll(); updateIcon() }
-        if !gone.isEmpty { _ = waiting() }
+        if !gone.isEmpty { _ = waiting(); updateIcon() }
     }
 
     @objc private func recording(_ n: Notification) {
-        if n.object as? Bool == true { pasting = true; register([:]) } else { pasting = false; applyPrefs() }
+        recordingShortcut = n.object as? Bool == true
+        if recordingShortcut { register([:]) } else { retryShortcuts() }
     }
 
     // MARK: Clipboard
@@ -248,10 +281,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         watcher.noticeCopy()
         if was != watcher.converted { updateIcon() }
         dropOldPasswords()
-        if !pasting, wanted != active { applyPrefs() }      // permission changed
+        if !recordingShortcut, wanted != attempted { applyPrefs() }      // permission changed
     }
 
     @objc private func activated(_ n: Notification) {
+        #if DEBUG
+        if Self.staged { return }
+        #endif
         guard let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               a.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
         front = a
@@ -259,15 +295,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateIcon()
     }
 
-    private func use(_ id: Int64, paste: Bool, plain: Bool = false, after delay: Double = 0.15) {
+    private func use(_ id: Int64, paste: Bool, plain: Bool = false, after delay: Double = 0.15, to target: pid_t? = nil) {
         guard var c = history.clip(id: id) else { return }
         // As plain text, a picture is the words in it. One without any stays a picture.
-        if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t) }
+        if plain, c.kind == .image, let t = c.words, !t.isEmpty { c = Clip(text: t); c.id = id }
         watcher.noticeCopy()
-        watcher.place(c, plain: plain)
-        recorded = true; current = id
-        history.go(toID: id)
-        history.used(id)
+        guard watcher.place(c, plain: plain) else { return }
+        if !history.used(id) { NSSound.beep() }
         updateIcon()
         guard paste else { return }
         guard Keyboard.canPaste else {
@@ -275,8 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !asked { asked = true; Keyboard.askForPermission() } else { NSSound.beep() }
             return
         }
-        if stack.ids.contains(id) { stack.remove(id); stackChanged() }      // pasted, in turn or not
-        pressPaste(after: delay)
+        pressPaste(after: delay, to: target)
     }
 
     private func updateIcon() {
@@ -318,7 +351,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func menu(options: Bool) -> NSMenu {
         let menu = NSMenu()
         if let u = updater.updateItem { menu.addItem(u); menu.addItem(.separator()) }
-        for c in history.search("", limit: Prefs.d.integer(forKey: Key.display)) {
+        if let warning = history.storageWarning { menu.addItem(NSMenuItem(title: warning, action: nil, keyEquivalent: "")) }
+        let copies = history.search("", limit: Prefs.d.integer(forKey: Key.display))
+        for c in copies {
             let m = add(menu, c.title, #selector(chooseClip(_:)))
             m.representedObject = c.id
             m.toolTip = String(c.text.prefix(500))
@@ -331,9 +366,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 m.submenu = sub
             }
         }
-        if history.count == 0 { menu.addItem(NSMenuItem(title: "No copies yet", action: nil, keyEquivalent: "")) }
+        if copies.isEmpty { menu.addItem(NSMenuItem(title: "No copies yet", action: nil, keyEquivalent: "")) }
         menu.addItem(.separator())
-        if history.count > 0 {
+        if !copies.isEmpty {
             add(menu, "Show All…", #selector(openBar), "f")
             add(menu, "Clear History…", #selector(clearHistory))
         }
@@ -341,7 +376,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(menu, "Pause History", #selector(pauseHistory)).state = Prefs.d.bool(forKey: Key.historyPaused) ? .on : .off
         add(menu, "Skip the Next Copy", #selector(skipOne)).state = skipNext ? .on : .off
         let queued = waiting().count
-        add(menu, "Paste Copies in Order" + (stack.active ? " (\(queued) waiting)" : ""), #selector(toggleStack)).state = stack.active ? .on : .off
+        if !canQueue {
+            menu.addItem(NSMenuItem(title: "To queue copies, enable the list shortcut and allow pasting", action: nil, keyEquivalent: ""))
+        } else {
+            add(menu, "Paste Copies in Order" + (stack.active ? " (\(queued) waiting)" : ""), #selector(toggleStack)).state = stack.active ? .on : .off
+        }
         menu.addItem(.separator())
 
         let converted = watcher.converted
@@ -362,6 +401,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(menu, "Pause Converting", #selector(togglePause)).state = watcher.paused ? .on : .off
         menu.addItem(.separator())
 
+        for key in HotKey.unavailable {
+            if let shortcut = attempted[key] {
+                menu.addItem(NSMenuItem(title: "\(shortcut.label) is unavailable. Choose another shortcut in Settings.", action: nil, keyEquivalent: ""))
+            }
+        }
         if blockedByJumpcut { menu.addItem(NSMenuItem(title: "Quit Jumpcut to use \(Shortcut.jumpcut.label) here", action: nil, keyEquivalent: "")) }
         if !Keyboard.canPaste { add(menu, "Allow Pasting from History…", #selector(allowPasting)) }
         if blockedByPermission { menu.addItem(NSMenuItem(title: "⌘V pastes normally until you allow it", action: nil, keyEquivalent: "")) }
@@ -390,9 +434,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func chooseClip(_ s: NSMenuItem) { use(id(s), paste: Prefs.d.bool(forKey: Key.menuPastes) != swapped) }
     @objc private func pasteClip(_ s: NSMenuItem) { use(id(s), paste: true) }
     @objc private func copyClip(_ s: NSMenuItem) { use(id(s), paste: false) }
-    @objc private func deleteClip(_ s: NSMenuItem) { history.delete(id(s)); _ = waiting() }
+    @objc private func deleteClip(_ s: NSMenuItem) { if !history.delete(id(s)) { NSSound.beep() }; _ = waiting() }
 
-    @objc private func pinClip(_ s: NSMenuItem) { if let c = history.clip(id: id(s)) { history.pin(c.id, !c.pinned) } }
+    @objc private func pinClip(_ s: NSMenuItem) { if let c = history.clip(id: id(s)), !history.pin(c.id, !c.pinned) { NSSound.beep() } }
     @objc private func pauseHistory() { Prefs.d.set(!Prefs.d.bool(forKey: Key.historyPaused), forKey: Key.historyPaused); updateIcon() }
     @objc private func skipOne() { skipNext.toggle(); updateIcon() }
 
@@ -413,9 +457,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             all = pins > 0 && box.state == .on
             if a.suppressionButton?.state == .on { Prefs.d.set(false, forKey: Key.askClear) }
         }
-        if history.isSecret(current) { watcher.forgetAll() }
-        else if let top = history.clip(at: 0), all || !top.pinned { if top.kind == .text { watcher.forget(top.text) } else if recorded { watcher.forgetAll() } }
-        history.clear(pinnedToo: all); current = nil; _ = waiting()
+        guard watcher.clearHistory(pinnedToo: all) else {
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t clear history"
+            alert.informativeText = "Your copies are still saved. Please try again."
+            alert.runModal()
+            return
+        }
+        _ = waiting()
         updateIcon()
     }
 

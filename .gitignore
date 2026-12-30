@@ -5,3 +5,5 @@ DweckPasteTest.app/
 .screenshots/
 marketing/node_modules/
 marketing/build/
+.worktrees/
+.claude/worktrees/

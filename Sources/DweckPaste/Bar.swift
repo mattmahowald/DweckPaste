@@ -34,7 +34,7 @@ final class BarModel: ObservableObject {
     func open() {
         query = ""; limit = Self.page; previewing = false; only = nil; marked = []; reload()
         // Start at the newest copy, or at the one used last.
-        selected = history.options.newestFirst ? clips.firstIndex { !$0.pinned } ?? 0 : clips.firstIndex { $0.id == history.current?.id } ?? 0
+        selected = history.options.newestFirst ? clips.firstIndex { !$0.pinned } ?? 0 : clips.firstIndex { $0.id == history.lastUsed } ?? 0
     }
     /// Starts at one item, or at the top when it isn't near.
     func open(at id: Int64?, only: [Int64]? = nil) {
@@ -50,9 +50,13 @@ final class BarModel: ObservableObject {
         if abs(n) == 1, history.options.wraps, !clips.indices.contains(to) { selected = to < 0 ? clips.count - 1 : 0 }
         else { selected = max(0, min(to, clips.count - 1)) }
     }
-    func delete(_ id: Int64) { history.delete(id); marked.removeAll { $0 == id }; reload(); selected = max(0, min(selected, clips.count - 1)) }
+    func delete(_ id: Int64) {
+        guard history.delete(id) else { NSSound.beep(); return }
+        marked.removeAll { $0 == id }; reload(); selected = max(0, min(selected, clips.count - 1))
+    }
     func pin(_ c: Clip) {
-        history.pin(c.id, !c.pinned); reload()
+        guard history.pin(c.id, !c.pinned) else { NSSound.beep(); return }
+        reload()
         selected = clips.firstIndex { $0.id == c.id } ?? min(selected, max(0, clips.count - 1))
     }
     /// A copy made while the bar is open. Keeps the same card selected.
@@ -269,7 +273,10 @@ extension NSPanel {
         if let f = contentView.flatMap(field) { if !(firstResponder is NSTextView) { makeFirstResponder(f) } }
         else if tries > 0 { DispatchQueue.main.async { [weak self] in self?.focusSearch(tries - 1) } }
     }
-    func pasteIntoSearch() { (firstResponder as? NSTextView)?.pasteAsPlainText(nil) }
+    func pasteIntoSearch(from pb: NSPasteboard) {
+        guard let t = firstResponder as? NSTextView, let text = pb.string(forType: .string) else { return }
+        t.insertText(text, replacementRange: t.selectedRange())
+    }
     /// There is no menu bar to supply the usual editing keys.
     func editSearch(_ letter: String) -> Bool {
         guard let t = firstResponder as? NSTextView else { return false }
