@@ -29,6 +29,11 @@ struct Shortcut: Equatable {
     var label: String {
         (flags.contains(.control) ? "⌃" : "") + (flags.contains(.option) ? "⌥" : "") + (flags.contains(.shift) ? "⇧" : "") + (flags.contains(.command) ? "⌘" : "") + key
     }
+    /// The same, in words, for VoiceOver.
+    var spoken: String {
+        ((flags.contains(.control) ? ["Control"] : []) + (flags.contains(.option) ? ["Option"] : []) + (flags.contains(.shift) ? ["Shift"] : [])
+            + (flags.contains(.command) ? ["Command"] : []) + [key]).joined(separator: " ")
+    }
     var carbon: UInt32 {
         var m = 0
         if flags.contains(.command) { m |= cmdKey }; if flags.contains(.option) { m |= optionKey }
@@ -80,6 +85,11 @@ enum Keyboard {
     static func askForPermission() {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
     }
+    /// macOS asks only once, so this also opens the list where DweckPaste is switched on.
+    static func openPermission() {
+        askForPermission()
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
 
     /// Presses ⌘V in the app in front.
     static func paste() { press() }
@@ -113,7 +123,7 @@ enum Keyboard {
 
 extension Notification.Name { static let recordingShortcut = Notification.Name("recordingShortcut") }
 
-/// Click, then press the new shortcut.
+/// Click, then press the new shortcut. A standard button, so it looks right on every macOS.
 struct ShortcutField: View {
     let key: String, name: String
     @State private var shown: Shortcut?
@@ -123,29 +133,22 @@ struct ShortcutField: View {
     var body: some View {
         let recording = monitor != nil
         HStack(spacing: 6) {
+            if shown != nil && !recording {
+                Button { Shortcut.save(nil, key); shown = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.borderless)
+                    .help("Remove shortcut")
+                    .accessibilityLabel("Remove the \(name) shortcut")
+            }
             Button { recording ? stop() : start() } label: {
-                Text(recording ? "Press keys…" : shown?.label ?? "Click to set")
-                    .font(.system(.body, design: .rounded).weight(shown == nil || recording ? .regular : .medium))
-                    .foregroundStyle(shown == nil || recording ? .secondary : .primary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+                Text(recording ? "Press the keys…" : shown?.label ?? "Record Shortcut")
+                    .foregroundStyle(recording ? Color.accentColor : .primary)
+                    .frame(minWidth: 96)
             }
-            .buttonStyle(.plain)
-            .help("Click, then press the keys you want")
-            .accessibilityLabel("\(name), \(shown?.label ?? "none")")
-            if recording || shown != nil {
-                Button { if recording { stop() } else { Shortcut.save(nil, key); shown = nil } } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
-                }
-                .buttonStyle(.plain)
-                .help(recording ? "Cancel" : "Remove shortcut")
-                .accessibilityLabel(recording ? "Cancel" : "Remove shortcut")
-            }
+            .help(recording ? "Press Esc to cancel" : "Click, then press the keys you want")
+            .accessibilityLabel("\(name) shortcut")
+            .accessibilityValue(recording ? "Recording. Press the keys you want, or Escape to cancel." : shown?.spoken ?? "None")
+            .accessibilityHint("Records a new shortcut")
         }
-        .padding(.horizontal, 8)
-        .frame(width: 150, height: 26)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .textBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(recording ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: recording ? 2 : 1))
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in shown = Shortcut.saved(key) }
         .onDisappear { stop() }
     }

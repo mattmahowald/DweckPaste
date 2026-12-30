@@ -18,10 +18,10 @@ enum MenuClicks: String, CaseIterable {
     var title: String {
         switch self {
         case .none: return "Nothing special"
-        case .rightOptions: return "Right-click shows item options"
-        case .shiftOptions: return "Shift-click shows item options"
-        case .rightOptionsShiftSwaps: return "Right-click: options. Shift-click: swap paste and copy"
-        case .shiftOptionsRightSwaps: return "Shift-click: options. Right-click: swap paste and copy"
+        case .rightOptions: return "Right-click: options"
+        case .shiftOptions: return "Shift-click: options"
+        case .rightOptionsShiftSwaps: return "Right-click: options, Shift-click: swap"
+        case .shiftOptionsRightSwaps: return "Shift-click: options, Right-click: swap"
         }
     }
 }

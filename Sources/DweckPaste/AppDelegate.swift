@@ -13,7 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var snippets = SnippetEditor(history: history)
     lazy var reader = PictureReader(history: history)
     #if DEBUG
-    let pb = (ProcessInfo.processInfo.environment["DWECK_SELFTEST"] ?? ProcessInfo.processInfo.environment["DWECK_PICTURES"]) == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
+    /// A run that only checks or draws: it keeps to its own clipboard and shows no welcome.
+    static let staged = ["DWECK_SELFTEST", "DWECK_PICTURES", "DWECK_SETTINGS"].contains { ProcessInfo.processInfo.environment[$0] != nil }
+    let pb = staged ? NSPasteboard(name: .init("local.dweckpaste.selftest")) : NSPasteboard.general
     #else
     let pb = NSPasteboard.general
     #endif
@@ -97,10 +99,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
-        if !Prefs.d.bool(forKey: Key.welcomed), ProcessInfo.processInfo.environment["DWECK_SELFTEST"] == nil, ProcessInfo.processInfo.environment["DWECK_PICTURES"] == nil { welcome() }
         #if DEBUG
+        if !Prefs.d.bool(forKey: Key.welcomed), !Self.staged { welcome() }
         if let dir = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] { SelfTest.run(self, dir) }
         if let dir = ProcessInfo.processInfo.environment["DWECK_PICTURES"] { DispatchQueue.main.async { Showcase.run(dir) } }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_SETTINGS"] { DispatchQueue.main.async { let r = Showcase.settings(dir, rules: self.rules); for (n, s) in r.sizes { print(n, s) }; for n in r.unnamed { print("no name:", n) }; print("finished"); exit(0) } }
+        #else
+        if !Prefs.d.bool(forKey: Key.welcomed) { welcome() }
         #endif
     }
 
@@ -426,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateIcon()
     }
 
-    @objc private func allowPasting() { Keyboard.askForPermission() }
+    @objc private func allowPasting() { Keyboard.openPermission() }
     @objc private func openPrivacy() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")!) }
 
     @objc private func openSettings() {
