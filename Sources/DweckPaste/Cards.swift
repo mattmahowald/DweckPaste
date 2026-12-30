@@ -62,6 +62,8 @@ extension Clip {
         case .text: return color != nil || link != nil ? "" : "\(length.formatted()) character\(length == 1 ? "" : "s")"
         }
     }
+    /// A picture whose text has been read.
+    var hasWords: Bool { kind == .image && words?.isEmpty == false }
     var ago: String {
         guard let date else { return "" }
         return -date.timeIntervalSinceNow < 60 ? "Just now" : date.formatted(.relative(presentation: .named, unitsStyle: .wide))
@@ -121,6 +123,7 @@ struct BarView: View {
                             .contextMenu {
                                 Button("Paste") { act(c, .use(.normal)) }
                                 if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
+                                else if c.hasWords { Button("Paste Its Text") { act(c, .use(.plain)) } }
                                 Button("Copy") { act(c, .use(.copy)) }
                                 Divider()
                                 if !c.secret {
@@ -174,6 +177,7 @@ struct CardView: View {
             HStack {
                 Text(clip.detail).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
+                if clip.hasWords { Image(systemName: "text.viewfinder").help("Has text you can search for. ⇧Return pastes the text.").accessibilityLabel("Has text") }
                 if let number { Text("⌘\(number)").accessibilityHidden(true) }
             }
             .font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 12).frame(height: 26)
