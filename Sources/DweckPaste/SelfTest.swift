@@ -186,6 +186,27 @@ enum SelfTest {
             check("turned off, pictures aren't read", h.clip(id: quiet)?.words == nil && h.search("gooseberry").isEmpty)
             d.removeObject(forKey: Key.pictureText); check("turned on again, it catches up", read(quiet) == "Quiet gooseberry" && h.search("gooseberry").first?.id == quiet)
             h.delete(quiet); h.delete(shotID)
+            // Snippets. The window brings this app forward, so these come after everything that needs another app in front.
+            let s = app.snippets
+            hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.text.hasPrefix("Launch plan") }!; let plan = m.clip!.id
+            key(kVK_ANSI_S, "s", .command); wait(0.4)
+            check("command-S opens the snippet window for that card", !b.isVisible && s.isOpen && s.draft?.clip?.id == plan && s.draft?.text.hasPrefix("Launch plan") == true)
+            check("a copy can be saved as it is", s.draft?.canSave == true)
+            s.draft?.name = "Kickoff"; wait(0.3); shot(NSApp.windows.first { $0.title == "Save as Snippet" }!.contentView!, "snippet")
+            s.save(); check("saving names and pins it", !s.isOpen && h.clip(id: plan)?.name == "Kickoff" && h.clip(id: plan)?.pinned == true)
+            m.open(); check("its card is in front, under its name", m.clips[0].id == plan && m.clips[0].name == "Kickoff" && m.clips[0].title == "Kickoff")
+            m.query = "kick"; check("cards find it by name", m.clips.map(\.id) == [plan]); m.query = ""
+            l.model.open(at: nil); l.model.query = "kick"; check("the list finds it by name", l.model.clips.map(\.id) == [plan]); l.model.query = ""
+            hot(); wait(0.3); key(kVK_ANSI_N, "n", .command); wait(0.4)
+            check("command-N starts a new one", !b.isVisible && s.isOpen && s.draft?.clip == nil && s.draft?.canSave == false)
+            s.draft?.name = "Thanks"; check("a new one needs text", s.draft?.canSave == false)
+            s.draft?.text = "Thank you!\n\n- First point\n- Second point"; s.save()
+            let made = h.search("thanks").first
+            check("a snippet made from nothing is kept, pinned", !s.isOpen && made?.name == "Thanks" && made?.pinned == true && made?.text.hasPrefix("Thank you!") == true)
+            s.open(made?.id); s.draft?.name = "Thank-you note"; s.draft?.text = "Thank you so much!"; s.save()
+            check("editing changes its name and words", h.clip(id: made!.id)?.name == "Thank-you note" && h.clip(id: made!.id)?.text == "Thank you so much!" && h.search("thanks").isEmpty)
+            b.choose?(made!.id, .normal); check("choosing a snippet puts it on the clipboard", pb.string(forType: .string) == "Thank you so much!")
+            check("the menu shows the name and can start one", app.menu(options: false).items.contains { $0.title == "Thank-you note" } && app.menu(options: false).items.contains { $0.title == "New Snippet…" })
 
             for t in ["findable pear", "other plum", "untouched", "list a", "list b", "ordinary", "newer", "fresh copy", "kept", "while open", "sample one", "sample two"] { if let c = h.recent(99).first(where: { $0.text == t }) { h.delete(c.id) } }
             h.pin(h.recent(99).first { $0.text.hasPrefix("The meeting") }!.id, true)
