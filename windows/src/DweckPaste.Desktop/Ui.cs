@@ -53,8 +53,9 @@ internal static class Ui
     /// One of Windows' own symbols. They say nothing to a screen reader, so whatever they sit in carries the name.
     public static TextBlock Glyph(string symbol, double size = 16, Brush? color = null)
     {
+        // Its name is emptied so that the private-use character isn't read out.
         var t = new TextBlock { Text = symbol, FontFamily = Icons, FontSize = size, Foreground = color ?? P.Text, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetAccessibilityView(t, AccessibilityView.Raw);
+        AutomationProperties.SetName(t, " ");
         return t;
     }
 
@@ -115,7 +116,7 @@ internal static class Ui
     public static void Announce(UIElement from, string words)
     {
         var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(from) ?? System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(from);
-        peer?.RaiseNotificationEvent(System.Windows.Automation.Peers.AutomationNotificationKind.Other, System.Windows.Automation.Peers.AutomationNotificationProcessing.MostRecent, words, "DweckPaste.Selected");
+        peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, words, "DweckPaste.Selected");
     }
 
     public static System.Windows.Media.Imaging.BitmapSource? Picture(byte[]? data) => data == null ? null : DweckPaste.Platform.WpfPictures.Decode(data);

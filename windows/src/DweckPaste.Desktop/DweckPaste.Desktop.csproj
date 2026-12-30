@@ -9,8 +9,9 @@
     <RootNamespace>DweckPaste.Desktop</RootNamespace>
     <ApplicationIcon>DweckPaste.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- Following Windows' light and dark setting is still marked as a preview in WPF. -->
-    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- Following Windows' light and dark setting is still marked as a preview in WPF.
+         The screen-scale setting stays in the manifest, where WPF reads it; Windows Forms only supplies the notification area icon. -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <!-- Windows Forms is here for the notification area icon only; its everyday names would clash with WPF's. -->

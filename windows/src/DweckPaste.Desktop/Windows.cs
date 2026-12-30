@@ -24,7 +24,7 @@ internal abstract class Dialog : Window
     }
 
     /// Buttons along the bottom, the main one last as Windows has it.
-    protected static UIElement Buttons(UIElement? left, params Button[] buttons)
+    protected static Grid Buttons(UIElement? left, params Button[] buttons)
     {
         var row = Ui.Row(8, buttons);
         row.HorizontalAlignment = HorizontalAlignment.Right;
