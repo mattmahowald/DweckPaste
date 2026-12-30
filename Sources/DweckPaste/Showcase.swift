@@ -30,16 +30,14 @@ enum Showcase {
         let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 1
         let find = BarModel(h, pinsFirst: false); find.open(at: nil); find.searching = true; find.query = "the"
         let cards = NSSize(width: 1190, height: Bar.height)
-        // Files in docs/ are named for the day they were first added, and the README links to these names.
-        let cardsName = "2026-12-29-cards", listName = "2026-12-29-list", wordName = "2026-12-29-word"
         for dark in [false, true] {
             let end = dark ? "-dark" : ""
-            save(frame(BarView(model: bar) { _, _ in }, cards, Theme.Radius.panel), dir, cardsName + end, dark)
+            save(frame(BarView(model: bar) { _, _ in }, cards, Theme.Radius.panel), dir, "cards" + end, dark)
             save(HStack(spacing: 0) {
                 frame(SimpleView(model: list) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), Theme.Radius.list)
                 frame(SimpleView(model: find) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), Theme.Radius.list)
-            }, dir, listName + end, dark)
-            save(compare(notes), dir, wordName + end, dark)
+            }, dir, "list" + end, dark)
+            save(compare(notes), dir, "word" + end, dark)
         }
         print("finished"); exit(0)
     }

@@ -23,7 +23,7 @@ The look is called Native teal: stock macOS, with the logo's teal where the syst
 - `build.sh` compiles the asset catalog into `Assets.car` when it is missing or the colors have changed since (it keeps their checksum in `Assets.car.sha256`). That step needs Xcode, so `Assets.car` is kept in the repository for Macs with only the Command Line Tools.
 - Floating panels sit on glass (`Glass.panel`): Liquid Glass on macOS 26 and later, the popover material before that.
 - See every surface, light and dark, without putting it on screen: `./build.sh test`, then `open -g --env DWECK_GALLERY=<folder> DweckPasteTest.app`. Glass can't be drawn off screen, so `open --env DWECK_GLASS=<folder> DweckPasteTest.app` shows the panels over a made-up backdrop and photographs them (add `--env DWECK_DARK=1` for dark).
-- Files in `docs/` are named `YYYY-MM-DD-<description>`. `Showcase.pictures` writes the README's pictures under those names.
+- The README's pictures keep their names when redrawn, so a pull request shows each one before and after.
 
 ## Releasing
 

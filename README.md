@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/2026-12-29-icon.png" alt="" width="112">
+<img src="docs/icon.png" alt="" width="112">
 
 # DweckPaste
 
@@ -13,8 +13,8 @@ DweckPaste is a free Mac menu bar app that fixes formatting as you paste, and re
 macOS 14 or later, Apple silicon or Intel. [How to install](#install)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/2026-12-29-cards-dark.png">
-  <img src="docs/2026-12-29-cards.png" alt="DweckPaste's history as a row of cards: a pinned note, a hidden password, a list copied from Claude, a link with its title and picture, and a picture" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/cards-dark.png">
+  <img src="docs/cards.png" alt="DweckPaste's history as a row of cards: a pinned note, a hidden password, a list copied from Claude, a link with its title and picture, and a picture" width="100%">
 </picture>
 
 </div>
@@ -24,8 +24,8 @@ macOS 14 or later, Apple silicon or Intel. [How to install](#install)
 Text copied from an AI chat or a web page often lands in a document as stray dashes and asterisks. DweckPaste notices which app you've switched to and gets your copy ready for it.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/2026-12-29-word-dark.png">
-  <img src="docs/2026-12-29-word.png" alt="On the left, copied text with Markdown dashes and asterisks. On the right, the same text with a heading, real bullets, numbering, bold and italics" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/word-dark.png">
+  <img src="docs/word.png" alt="On the left, copied text with Markdown dashes and asterisks. On the right, the same text with a heading, real bullets, numbering, bold and italics" width="100%">
 </picture>
 
 - **In Word**, you get real Word lists and headings that use your document's own styles.
@@ -50,8 +50,8 @@ Your history keeps what you copied, so nothing is lost. Code is never tidied, an
 A quick ⌘V pastes the way it always has. Keep ⌘ held and your recent copies appear.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/2026-12-29-list-dark.png">
-  <img src="docs/2026-12-29-list.png" alt="The simple list of recent copies, and the same list being searched" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/list-dark.png">
+  <img src="docs/list.png" alt="The simple list of recent copies, and the same list being searched" width="100%">
 </picture>
 
 | While holding ⌘ | |
