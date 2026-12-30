@@ -5,10 +5,10 @@ import SwiftUI
 
 /// Draws the README's pictures from made-up content, in memory. It never reads the real history or clipboard.
 enum Showcase {
-    static func run(_ dir: String) {
+    private static let notes = "# Launch plan\n\n- **Draft** the brief\n- Review with design\n  - Icons\n  - Colors\n- Book the room\n\n1. Send invites\n2. Share the *final* deck"
+    private static func sample() -> History {
         let h = History(file: nil); h.options.passwords = .once
         func add(_ c: Clip, _ app: String) { var c = c; c.app = app; h.add(c); Thread.sleep(forTimeInterval: 0.01) }
-        let notes = "# Launch plan\n\n- **Draft** the brief\n- Review with design\n  - Icons\n  - Colors\n- Book the room\n\n1. Send invites\n2. Share the *final* deck"
         add(Clip(text: "Thanks for the quick turnaround! I'll send comments by Friday."), "com.apple.mail")
         add(Clip(text: "#2F7F86"), "com.apple.Preview")
         add(Clip(files: [URL(fileURLWithPath: "/tmp/Budget 2027.xlsx"), URL(fileURLWithPath: "/tmp/Notes.docx")]), "com.apple.finder")
@@ -21,7 +21,11 @@ enum Showcase {
         i.setString("sample", forType: .string); pb.clearContents(); pb.writeObjects([i])
         h.record(pb, app: "com.apple.Passwords", secret: true); pb.releaseGlobally()
         h.pin(pin, true)
+        return h
+    }
 
+    static func run(_ dir: String) {
+        let h = sample()
         let bar = BarModel(h); bar.open(); bar.selected = 2
         let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 1
         let find = BarModel(h, pinsFirst: false); find.open(at: nil); find.searching = true; find.query = "the"
@@ -36,6 +40,51 @@ enum Showcase {
             save(compare(notes), dir, "word" + end, dark)
         }
         print("finished"); exit(0)
+    }
+
+    /// Every settings pane, light and dark, drawn off screen. Returns each pane's name and the size its window took.
+    @discardableResult static func settings(_ dir: String, rules: Rules, history: History? = nil) -> (sizes: [(String, NSSize)], unnamed: [String]) {
+        var sizes: [(String, NSSize)] = [], unnamed: [String] = []
+        func draw(_ end: String, dark: Bool = false, only: Int? = nil) {
+            let tabs = SettingsTabs(rules: rules, history: history ?? sample()), w = NSWindow(contentViewController: tabs)
+            w.styleMask = [.titled, .closable]; w.toolbarStyle = .preference; w.isReleasedWhenClosed = false
+            w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            w.setFrameOrigin(NSPoint(x: -9000, y: -9000)); w.orderBack(nil)
+            for (i, t) in tabs.tabViewItems.enumerated() where only == nil || only == i {
+                tabs.selectedTabViewItemIndex = i; RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+                let v = w.contentView!.superview!, r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                v.cacheDisplay(in: v.bounds, to: r)
+                let n = "settings-" + t.label.lowercased().replacingOccurrences(of: " ", with: "-") + end
+                try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n).png"))
+                if end.isEmpty { sizes.append((t.label, w.frame.size)); unnamed += controls(w).filter { $0.1.isEmpty }.map { "\(t.label): \($0.0)" } }
+            }
+            w.orderOut(nil)
+        }
+        let last = Prefs.d.object(forKey: "settingsPane")
+        // SwiftUI only describes its controls once something asks, as VoiceOver would.
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        draw(""); draw("-dark", dark: true)
+        // The permission row as it looks once pasting is allowed, which a test build never is.
+        let real = Keyboard.trusted; Keyboard.trusted = { true }
+        draw("-allowed", only: 0); draw("-allowed-dark", dark: true, only: 0)
+        Keyboard.trusted = real; Prefs.d.set(last, forKey: "settingsPane")
+        return (sizes, unnamed)
+    }
+
+    /// Every control VoiceOver would stop at, with its role, the name it would speak, and its value. Asked the way VoiceOver asks.
+    private static func controls(_ w: NSWindow) -> [(String, String, String)] {
+        func get(_ e: AXUIElement, _ k: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
+        func walk(_ e: AXUIElement) -> [(String, String, String)] {
+            let role = get(e, kAXRoleAttribute) as? String ?? "", wanted = ["AXButton", "AXCheckBox", "AXPopUpButton", "AXIncrementor", "AXTextField", "AXSwitch", "AXMenuButton"]
+            let title = (get(e, kAXTitleUIElementAttribute)).flatMap { get($0 as! AXUIElement, kAXValueAttribute) as? String }
+            let name = [get(e, kAXDescriptionAttribute) as? String, get(e, kAXTitleAttribute) as? String, title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+            // The window's own close button and a stepper's arrows are named by macOS.
+            let system = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton", "AXIncrementArrow", "AXDecrementArrow"].contains(get(e, kAXSubroleAttribute) as? String ?? "")
+            let own = wanted.contains(role) && !system ? [(role, name, "\(get(e, kAXValueAttribute) ?? "" as AnyObject)")] : []
+            return own + ((get(e, kAXChildrenAttribute) as? [AXUIElement]) ?? []).flatMap(walk)
+        }
+        let all = get(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute) as? [AXUIElement] ?? []
+        return all.filter { (get($0, kAXTitleAttribute) as? String) == w.title }.flatMap(walk)
     }
 
     private static func art(_ c: [NSColor], _ s: NSSize) -> Data {

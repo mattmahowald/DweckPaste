@@ -33,7 +33,7 @@ struct WelcomeView: View {
                 }
                 Spacer(minLength: 16)
                 if allowed { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title2).accessibilityHidden(true) }
-                else { Button("Allow…") { Keyboard.askForPermission() } }
+                else { Button("Allow…") { Keyboard.openPermission() } }
             }
             Toggle("Open DweckPaste when I log in", isOn: Binding(get: { login }, set: { on in
                 try? on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()

@@ -172,10 +172,10 @@ enum SelfTest {
             offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar"); offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar-dark", dark: true)
             m.query = "zzz"; offscreen(AnyView(BarView(model: m) { _, _ in }), wide, "bar-none"); m.query = ""
             offscreen(AnyView(PreviewView(clip: h.clip(id: m.clips[1].id)!, image: nil)), NSSize(width: 680, height: 460), "preview")
-            let tabs = SettingsTabs(rules: app.rules, history: h), sw = NSWindow(contentViewController: tabs)
-            sw.styleMask = [.titled, .closable]; sw.toolbarStyle = .preference; sw.isReleasedWhenClosed = false
-            sw.setFrameOrigin(NSPoint(x: -9000, y: -9000)); sw.orderBack(nil)
-            for i in 0..<4 { tabs.selectedTabViewItemIndex = i; wait(0.7); shot(sw.contentView!.superview!, "settings\(i)") }
+            let drawn = Showcase.settings(dir, rules: app.rules, history: h), panes = drawn.sizes
+            check("every control in settings has a name for VoiceOver\(drawn.unnamed.isEmpty ? "" : ": " + drawn.unnamed.joined(separator: ", "))", drawn.unnamed.isEmpty)
+            check("settings has its five panes", panes.map(\.0) == ["General", "Formatting", "Shortcuts", "History", "Privacy"])
+            check("each pane is one width, and fits a small screen", panes.allSatisfy { $0.1.width == panes[0].1.width && $0.1.height > 150 && $0.1.height <= 700 })
             print("finished"); fflush(stdout); pb.releaseGlobally(); NSApp.terminate(nil)
         }
     }
