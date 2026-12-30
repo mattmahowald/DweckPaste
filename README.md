@@ -119,7 +119,8 @@ DweckPaste can only recognize passwords that come from a password app or are mar
 ## Private by design
 
 - There is no account, no tracking and no cloud. Your history stays on your Mac.
-- Link previews are the only thing that uses the internet. Showing a link's card visits that site once. Links that look private are skipped, and you can turn previews off.
+- Only two things use the internet: link previews and the check for updates. Showing a link's card visits that site once. Links that look private are skipped, and you can turn previews off.
+- Once a day DweckPaste asks GitHub for the newest version's number. It sends nothing about you or your copies, and you can turn this off.
 - The words in your pictures are read on your Mac, by macOS itself. Nothing is sent anywhere, and you can turn this off.
 - You can ignore any app, or pause the history by Option-clicking the menu bar icon.
 - The history file isn't encrypted. Other accounts on your Mac can't open it, but apps running under yours could.
@@ -144,7 +145,11 @@ macOS requires it for any app that presses ⌘V for you. Without it, formatting 
 <details>
 <summary><b>How do I update?</b></summary>
 <br>
-Quit DweckPaste, download it again, and choose Replace when you drag it to Applications. Your history and settings are kept.
+DweckPaste looks for a new version once a day. When there is one, a dot appears on its menu bar icon. Open the menu and choose **Update to…**, and it downloads the new version, checks that it really is DweckPaste, puts it in place of the old one and reopens. Your history, settings and permissions are kept.
+
+To look right now, choose **Check for Updates…** in the menu. To stop the daily look, turn off **Check for updates automatically** in Settings > General.
+
+Version 0.1.7 and older can't do this. For those, quit DweckPaste, download it again, and choose Replace when you drag it to Applications.
 </details>
 
 <details>
