@@ -25,6 +25,7 @@ public final class ClipSession {
     /// The words of a copy, and what they mean once that is needed.
     private struct Copy {
         let html: String?, plain: String?
+        var photos: Bool?       // whether it has photos in it, once that is needed
         private var parsed: [Block]??
         init(html: String?, plain: String?) { self.html = html; self.plain = plain }
         mutating func blocks() -> [Block]? {
@@ -57,7 +58,10 @@ public final class ClipSession {
         }
         guard pb.changeCount == generation, copy != nil, !original.isEmpty else { return false }
         // A copy with nothing to convert can still be tidied.
-        let blocks = format == .original ? nil : copy?.blocks()
+        // Neither rich format can carry photos over, so text that has them goes out as it was copied.
+        if format == .word || format == .rich, copy?.photos == nil { copy?.photos = original.first.map(TextPhotos.wouldLose) ?? false }
+        let keep = format == .original || (format == .word || format == .rich) && copy?.photos == true
+        let blocks = keep ? nil : copy?.blocks()
         let format = blocks == nil ? .original : format
         if format == current, cleanups == cleaned, isOurs { return changed }
 

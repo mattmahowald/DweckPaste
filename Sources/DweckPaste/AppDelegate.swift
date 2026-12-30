@@ -178,16 +178,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Adding Shift while the simple list is up goes back the other way.
         if simple.holding, !simple.model.searching { simple.step(-1); return }
         if s.isPlainPaste, editor.isKeyWindow { editor.pasteIntoSearch(from: pb); return }
+        if s.isPlainPaste, !bar.isVisible, passOn() { return }
         watcher.noticeCopy()
         // ⌘V still pastes what isn't in the history.
         if s.isPlainPaste, !bar.isVisible, watcher.current == nil { pressPaste(after: 0); return }
         bar.pressed(s)
     }
 
+    /// Another app pressed ⌘V to paste something of its own, as dictation does. It goes straight to the app in use.
+    /// The clipboard isn't read first: such apps put the old one back as soon as theirs has been.
+    private func passOn() -> Bool {
+        guard Keyboard.isAutomated(HotKey.sender), Keyboard.canPaste, let target = Keyboard.destination() else { return false }
+        return Keyboard.press(target)
+    }
+
     private func pressedSimple(_ s: Shortcut) {
         if bar.isVisible { bar.pasteIntoSearch(from: pb); return }
         if simple.model.searching { simple.pasteIntoSearch(from: pb); return }
         if editor.isKeyWindow { editor.pasteIntoSearch(from: pb); return }
+        if s.isPlainPaste, !simple.holding, passOn() { return }
         // The quick-paste shortcut fires on release. Remember who had focus at key-down.
         if !simple.holding { simpleTarget = Keyboard.canPaste ? Keyboard.destination() : nil }
         watcher.noticeCopy()
@@ -246,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ids.count == 1 { use(ids[0], paste: paste, plain: plain); return }
         let clips = ids.compactMap(history.clip(id:))
         guard clips.count == ids.count, !clips.contains(where: \.secret) else { NSSound.beep(); return }
-        if clips.allSatisfy({ $0.kind == .text }) {
+        if clips.allSatisfy({ $0.kind == .text && $0.inside == 0 }) {
             guard let c = Clip.merged(clips), history.add(c), let id = history.latest else { NSSound.beep(); return }
             use(id, paste: paste, plain: plain)
         } else {

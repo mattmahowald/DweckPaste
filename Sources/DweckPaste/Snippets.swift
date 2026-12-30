@@ -10,7 +10,7 @@ final class SnippetDraft: ObservableObject {
     init(_ c: Clip?) { clip = c; name = c?.name ?? ""; text = c?.text ?? "" }
 
     /// Pictures and files can be named, but only text can be reworded.
-    var hasText: Bool { clip.map { $0.kind == .text } ?? true }
+    var hasText: Bool { clip.map { $0.kind == .text && $0.inside == 0 } ?? true }
     var canSave: Bool {
         let named = !name.allSatisfy(\.isWhitespace)
         return clip == nil ? named && !text.allSatisfy(\.isWhitespace) : !hasText || !text.isEmpty

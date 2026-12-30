@@ -128,6 +128,28 @@ enum SelfTest {
                 check("no paste without any destination", targets.count == 4)
                 Keyboard.frontmostApplication = { 42 }
                 Keyboard.focusedApplication = { AXUIElementCreateApplication(42) }
+
+                // Dictation puts its words on the clipboard and presses ⌘V itself.
+                let held = Held.modifiers
+                Held.modifiers = { .command }                       // as macOS reports after a made-up ⌘V
+                let generation = app.watcher.generation
+                pb.clearContents(); pb.setString("spoken", forType: .string)
+                HotKey.pretend = 1; hot(Key.simple)
+                let unread = app.watcher.generation == generation
+                wait(0.4)
+                check("another app's paste goes straight through", targets.count == 5 && targets.last == 42 && !l.holding && !l.isVisible)
+                check("without reading its clipboard first", unread && clip() == "spoken")
+                HotKey.pretend = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier ?? 0
+                hot(Key.simple); wait(0.4)
+                check("keys from macOS itself, as in screen sharing, still open the list", l.holding && l.isVisible && targets.count == 5); l.cancel()
+                HotKey.pretend = nil; hot(Key.simple); wait(0.4)
+                check("and so do your own", l.holding && l.isVisible && targets.count == 5); l.cancel()
+                Shortcut.save(.paste, Key.shortcut); app.retryShortcuts()
+                HotKey.pretend = 1; hot(); wait(0.2)
+                check("the same with the cards on ⌘V", targets.count == 6 && !b.isVisible)
+                HotKey.pretend = nil; l.model.open(at: nil, only: [])
+                Shortcut.save(.cards, Key.shortcut); Shortcut.save(.paste, Key.simple); app.retryShortcuts()
+                Held.modifiers = held
             }
 
             do {
@@ -483,7 +505,12 @@ enum SelfTest {
             pb.clearContents(); pb.writeObjects(shotFiles.map { $0 as NSURL }); wait(0.6); let filed = h.latest!
             hot(); wait(0.3); m.selected = m.clips.firstIndex { $0.id == filed }!; key(kVK_DownArrow); wait(0.4); shot(face(b), "photo-files")
             check("copied photo files flip too", m.clip?.isStack == true && m.page(m.clip!) == 1)
-            if m.separate(m.clip!) { check("and expand to a file each", m.clip?.files == [shotFiles[0]]) } else { check("and expand to a file each", false) }
+            if m.separate(m.clip!) {
+                check("and expand to a file each", m.clip?.files == [shotFiles[0]])
+                wait(0.4); shot(face(b), "photo-files-expanded"); check("each still shows its photo", m.clip?.photoFiles == true && m.clip?.kindName == "Picture file")
+                key(kVK_Space, " "); wait(0.4); if let p = NSApp.windows.first(where: { $0.title == "Preview" && $0.isVisible }) { shot(face(p as! NSPanel), "photo-file-preview"); check("and has a preview", p.frame.height > 200) } else { check("and has a preview", false) }
+                key(kVK_Escape)
+            } else { check("and expand to a file each", false) }
             b.hide(); for c in h.search("", limit: 99, pinsFirst: false) where c.kind == .files && c.files.first?.path.contains("dweck-photos-") == true { h.delete(c.id) }
             try? FileManager.default.removeItem(at: album)
 

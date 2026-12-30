@@ -38,12 +38,13 @@ public final class Watcher {
     public func noticeCopy() {
         let n = pb.changeCount
         guard n != generation else { return }
-        if let id = current, id < 0, pb.string(forType: .string)?.isEmpty ?? true { history?.delete(id) }
+        let passing = History.isPassing(pb)
+        if !passing, let id = current, id < 0, pb.string(forType: .string)?.isEmpty ?? true { history?.delete(id) }
         generation = n
         clip.discard()
         source = front; manual = false; consumed = false; currentIDs = []
         let sensitive = History.isSensitive(pb, app: front)
-        protected = sensitive || Self.office.contains(front?.lowercased() ?? "")
+        protected = passing || sensitive || Self.office.contains(front?.lowercased() ?? "")
         if let history, shouldRecord(), history.record(pb, app: front, sensitive: sensitive, generation: n), let id = history.latest {
             currentIDs = [id]
         }
@@ -143,7 +144,7 @@ public final class Watcher {
 private extension Clip {
     /// A picture with no recognized words stays a picture, even in a plain paste.
     var plainCopy: Clip {
-        if kind != .image { return Clip(text: text) }
+        if kind != .image { return Clip(text: wording) }
         guard let words, !words.isEmpty else { return self }
         return Clip(text: words)
     }
@@ -152,6 +153,7 @@ private extension Clip {
         switch kind {
         case .text:
             let item = NSPasteboardItem()
+            if let rich { item.setData(rich, forType: TextPhotos.rich) }
             item.setString(text, forType: .string)
             if concealed { item.setData(Data(), forType: ClipSession.concealed) }
             if let html { item.setData(html, forType: .html) }

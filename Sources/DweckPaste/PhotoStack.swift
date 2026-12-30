@@ -129,3 +129,32 @@ struct PhotoStack: View {
         .buttonStyle(.plain).help(name).accessibilityLabel(name)
     }
 }
+
+/// Text as it was formatted, with its photos in place. It scrolls, but can't be selected or changed.
+struct RichText: NSViewRepresentable {
+    let rtfd: Data
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView(), t = scroll.documentView as! NSTextView
+        scroll.drawsBackground = false
+        t.drawsBackground = false; t.isEditable = false; t.isSelectable = false
+        t.textContainerInset = .zero; t.textContainer?.lineFragmentPadding = 0
+        return scroll
+    }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {}
+    func sizeThatFits(_ p: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
+        guard let w = p.width, w > 0, w.isFinite, let h = p.height, h.isFinite, let t = scroll.documentView as? NSTextView else { return nil }
+        // Photos are fitted to the width, which is only known here.
+        if context.coordinator.width != w {
+            context.coordinator.width = w
+            if let text = TextPhotos.forReading(rtfd, width: w) { t.textStorage?.setAttributedString(text) }
+        }
+        return CGSize(width: w, height: h)
+    }
+    final class Coordinator { var width: CGFloat = 0 }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    static func height(_ rtfd: Data, width: CGFloat) -> CGFloat {
+        TextPhotos.forReading(rtfd, width: width)?.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height ?? 0
+    }
+}

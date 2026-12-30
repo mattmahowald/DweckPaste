@@ -3,8 +3,8 @@ import Carbon.HIToolbox
 import PasteCore
 
 extension Clip {
-    /// Text can be edited. Pictures, files and passwords can't.
-    var editable: Bool { kind == .text && !secret && id > 0 }
+    /// Text can be edited. Pictures, files and passwords can't, nor text with photos in it, which would lose them.
+    var editable: Bool { kind == .text && inside == 0 && !secret && id > 0 }
 }
 
 /// A small window for changing a text item before pasting it. Like the cards, it takes the keys while the app you are working in stays in front.
