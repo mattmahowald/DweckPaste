@@ -43,7 +43,9 @@ extension Clip {
         switch kind {
         case .image: return pictures > 1 ? "\(pictures) pictures" : "Picture"
         case .files where isStack: return "\(files.count) picture files"
+        case .files where photoFiles: return "Picture file"
         case .files: return files.count == 1 ? (files[0].hasDirectoryPath ? "Folder" : "File") : "\(files.count) files"
+        case .text where inside > 0: return inside == 1 ? "Text with photo" : "Text with photos"
         case .text: return color != nil ? "Color" : link != nil ? "Link" : "Text"
         }
     }
@@ -52,7 +54,8 @@ extension Clip {
         if isStack { return "photo.stack" }
         switch kind {
         case .image: return "photo"
-        case .files: return "doc"
+        case .files: return photoFiles ? "photo" : "doc"
+        case .text where inside > 0: return "doc.richtext"
         case .text: return color != nil ? "paintpalette" : link != nil ? "link" : "text.alignleft"
         }
     }
@@ -60,7 +63,9 @@ extension Clip {
         if secret { return "" }
         switch kind {
         case .image: return pictures > 1 ? "" : text.replacingOccurrences(of: "Picture ", with: "")
+        case .files where photoFiles: return files[0].lastPathComponent
         case .files: return files.first?.deletingLastPathComponent().lastPathComponent ?? ""
+        case .text where inside > 0: return inside == 1 ? "1 photo" : "\(inside) photos"
         case .text: return color != nil || link != nil ? "" : "\(length.formatted()) character\(length == 1 ? "" : "s")"
         }
     }
@@ -228,6 +233,20 @@ struct CardView: View {
                 Image(nsImage: i).resizable().aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous)).padding(Theme.Space.sm)
             }
+        } else if clip.photoFiles {
+            PhotoFile(url: clip.files[0], size: 480) { i in
+                Image(nsImage: i).resizable().aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.key, style: .continuous)).padding(Theme.Space.sm)
+            }
+        } else if clip.inside > 0 {
+            VStack(alignment: .leading, spacing: 0) {
+                if let i = history.thumb(clip.id).flatMap(NSImage.init(data:)) {
+                    Color.clear.frame(height: 78).overlay { Image(nsImage: i).resizable().aspectRatio(contentMode: .fill) }.clipped().accessibilityHidden(true)
+                }
+                Text(clip.wording.trimmingCharacters(in: .whitespacesAndNewlines)).font(Theme.Fonts.callout).lineSpacing(2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, Theme.Space.md).padding(.top, Theme.Space.sm)
+                    .fadesOut()
+            }
         } else if clip.kind == .files {
             VStack(spacing: Theme.Space.sm) {
                 if let f = clip.files.first { Image(nsImage: Clip.icon(f)).resizable().frame(width: 56, height: 56) }
@@ -279,7 +298,8 @@ struct PreviewView: View {
                 Text([from.name, clip.ago, clip.isStack ? "\(page + 1) of \(clip.photos)" : clip.detail].filter { !$0.isEmpty }.joined(separator: ", ")).font(Theme.Fonts.callout).foregroundStyle(.secondary).lineLimit(1)
             }
             if clip.secret { Text("Hidden until pasted with DweckPaste or expired.").foregroundStyle(.secondary) }
-            else if clip.kind == .files, clip.isStack, clip.files.indices.contains(page) {
+            else if let rich = clip.rich { RichText(rtfd: rich) }
+            else if clip.photoFiles, clip.files.indices.contains(page) {
                 PhotoFile(url: clip.files[page], size: 1_400) { picture($0) }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if clip.link != nil {
                 if let image { picture(image) }

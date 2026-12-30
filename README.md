@@ -62,7 +62,7 @@ Pick several pictures, files and text cards and paste them together in the order
 
 - **No account, no tracking, no cloud.** Your history stays on your Mac.
 - **Careful with passwords.** By default, DweckPaste hides recognized passwords and keeps them in memory until it sends a paste or five minutes pass. See **Passwords and privacy** below for exceptions.
-- **Nearly offline.** Only link previews and the daily check for a new version use the internet, and you can turn both off. The words in your pictures are read on your Mac, by macOS itself.
+- **Nearly offline.** Only link previews, photos in text copied from web pages, and the daily check for a new version use the internet, and you can turn them all off. The words in your pictures are read on your Mac, by macOS itself.
 - **You choose what is kept.** Ignore any app, or pause the history by Option-clicking the menu bar icon.
 
 The history file isn't encrypted. Other accounts on your Mac can't open it, but apps running under yours could.
@@ -126,7 +126,9 @@ Press **⇧⌘V** to open them. They show text, links with their title and pictu
 
 You can pick several pictures or mix pictures, files and text. Text alone becomes one block with each copy on a new line. When you include pictures or files, DweckPaste puts the individual items on the clipboard together. If an app accepts only one item or one kind of content, use **⌘Return** and then **⌘V** for each card.
 
-**Photos.** Photos copied together stay together on one card. Scroll over it, or select it and press **↑** or **↓**, to flip through them. Pasting the card pastes them all. To use them separately, right-click the card and choose **Expand into Cards**. Picture files copied together in Finder work the same way. DweckPaste reads those files to show them, so macOS may ask you to allow access to their folder.
+**Photos.** Photos copied together stay together on one card. Scroll over it, or select it and press **↑** or **↓**, to flip through them. Pasting the card pastes them all. To use them separately, right-click the card and choose **Expand into Cards**. Picture files copied together in Finder work the same way. DweckPaste reads picture files to show them, even a single one, so macOS may ask you to allow access to their folder.
+
+**Photos inside text.** Text copied with photos in it, as from Notes or TextEdit, keeps them. The card shows the first photo, **Space** shows all of it, and pasting puts the photos back where the app accepts them. Such text keeps its original format in Word and rich text apps, and can’t be edited. Text from a web page often only links to its photos. DweckPaste gets those the first time the card is shown, with the same limits and the same off switch as link previews.
 
 | With cards picked | |
 |---|---|
@@ -183,7 +185,7 @@ In **Settings > Privacy > Keep passwords**, choose **Never** to leave recognized
 
 DweckPaste recognizes password markers and copies from Apple Passwords, Keychain Access and 1Password. An unmarked password copied from a note or web page looks like ordinary text. Option-Shift-click the menu bar icon before copying to skip it.
 
-Showing a link’s card may fetch a page and its preview image. DweckPaste skips shortened card text and checks the page, redirects and image addresses for signs of private links. Turn previews off in **Settings > Privacy** to prevent these requests.
+Showing a link’s card may fetch a page and its preview image. DweckPaste skips shortened card text and checks the page, redirects and image addresses for signs of private links. It gets the photos in text copied from a web page the same way, and leaves out icons, hidden pictures and anything copied from a mail app. Turn off **Settings > Privacy > Show link previews and web photos** to prevent these requests.
 
 Once a day DweckPaste asks GitHub for the newest version's number, and sends nothing about you or your copies. Reading the words in pictures can be turned off in Settings > History.
 </details>

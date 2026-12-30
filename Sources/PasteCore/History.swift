@@ -19,9 +19,12 @@ public struct Clip {
     public var image: Data?         // the picture itself, only when fetched by id
     public var more: [Data] = []    // the rest of a stack of pictures, only when fetched by id
     public var pictures = 1         // how many pictures a picture card holds
+    public fileprivate(set) var rich: Data?     // text with its photos in it, as RTFD, only when fetched by id
+    public var inside = 0           // how many photos are in the text
+    fileprivate var firstPhoto: Data?
     public var page: String?        // a link's page title; empty when it has none, nil when not looked up
     public var words: String?       // the text in a picture; empty when it has none, nil when not read yet
-    var sensitive = false           // keep recognized passwords verbatim even when saved by explicit opt-in
+    public internal(set) var sensitive = false           // keep recognized passwords verbatim even when saved by explicit opt-in
     public var secret = false       // a password: never saved, and its text is left out of lists
     public var length = 0           // full length of the text; lists carry only its beginning
     public init(text: String, html: Data? = nil, rtf: Data? = nil) { self.text = text; self.html = html; self.rtf = rtf; length = text.unicodeScalars.count }
@@ -34,6 +37,16 @@ public struct Clip {
         self.init(text: "Picture \(w) × \(h)")
         kind = .image; self.image = image
     }
+    /// The same text with the photos that were in it. Unchanged when there are none.
+    public func holding(rtfd: Data) -> Clip {
+        let photos = TextPhotos.pictures(rtfd)
+        guard kind == .text, !photos.isEmpty else { return self }
+        var c = self; c.rich = rtfd; c.inside = photos.count; c.firstPhoto = photos[0]
+        return c
+    }
+    /// The words, without the marks that stand for pictures.
+    public var wording: String { inside > 0 ? text.replacingOccurrences(of: TextPhotos.mark, with: "") : text }
+
     /// Pictures copied together. Anything that isn't a picture is left out; nil when none is.
     public init?(images: [Data]) {
         let good = images.filter { Clip(image: $0) != nil }
@@ -50,10 +63,13 @@ public struct Clip {
         switch kind {
         case .text: return 1
         case .image: return pictures
-        case .files:
-            let f = files
-            return f.count > 1 && f.allSatisfy { !$0.hasDirectoryPath && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true } ? f.count : 1
+        case .files: return photoFiles ? files.count : 1
         }
+    }
+    /// One or more files that are all pictures.
+    public var photoFiles: Bool {
+        let f = files
+        return !f.isEmpty && f.allSatisfy { !$0.hasDirectoryPath && UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
     }
     public var isStack: Bool { photos > 1 }
 
@@ -75,7 +91,7 @@ public struct Clip {
         if kind == .files, let f = files.first { let n = files.count; return f.lastPathComponent + (n > 1 ? " and \(n - 1) more" : "") }
         // A picture is easier to tell apart by what it says than by its size.
         if kind == .image, let w = words?.split(whereSeparator: \.isNewline).first { return Clip(text: (pictures > 1 ? text : "Picture") + ": " + w).firstLine(max) }
-        let line = text.drop(while: \.isWhitespace).prefix(while: { !$0.isNewline })
+        let line = wording.drop(while: \.isWhitespace).prefix(while: { !$0.isNewline })
         if line.isEmpty { return "(blank)" }
         let p = line.prefix(max)
         return p.endIndex < line.endIndex ? p + "…" : String(p)
@@ -85,7 +101,7 @@ public struct Clip {
 extension Clip {
     /// The web address, when the copy is nothing else.
     public var link: URL? {
-        guard kind == .text, !secret, !sensitive, text.unicodeScalars.count == length else { return nil }
+        guard kind == .text, inside == 0, !secret, !sensitive, text.unicodeScalars.count == length else { return nil }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard t.count < 2_100, !t.contains(where: \.isWhitespace), let u = URL(string: t),
               ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host?.isEmpty == false else { return nil }
@@ -95,7 +111,7 @@ extension Clip {
     public var color: [Double]? {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)[...]
         let hash = t.hasPrefix("#"); if hash { t = t.dropFirst() }
-        guard kind == .text, t.allSatisfy({ $0.isASCII && $0.isHexDigit }), hash ? [3, 6, 8].contains(t.count) : t.count == 6 && t.contains(where: \.isLetter) && t.contains(where: \.isNumber) else { return nil }
+        guard kind == .text, inside == 0, t.allSatisfy({ $0.isASCII && $0.isHexDigit }), hash ? [3, 6, 8].contains(t.count) : t.count == 6 && t.contains(where: \.isLetter) && t.contains(where: \.isNumber) else { return nil }
         let full = t.count == 3 ? t.map { "\($0)\($0)" }.joined() : String(t), n = UInt64(full, radix: 16)!, v = full.count == 6 ? n << 8 | 255 : n
         return [24, 16, 8, 0].map { Double(v >> $0 & 255) / 255 }
     }
@@ -134,6 +150,10 @@ public final class History: ObservableObject {
                             "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType"]
     static let passwordApps: Set<String> = ["com.apple.Passwords", "com.apple.keychainaccess", "com.1password.1password"]
     static let sensitive = ["PasswordPboardType", "org.nspasteboard.ConcealedType", "com.agilebits.onepassword"]
+
+    /// Put there by an app for a moment, not copied by anyone. Its data must not even be asked for: dictation apps
+    /// take that as their paste having arrived, and put the old clipboard back.
+    static func isPassing(_ pb: NSPasteboard) -> Bool { pb.types?.contains(ClipSession.autoGenerated) == true }
 
     static func isSensitive(_ pb: NSPasteboard, app: String?) -> Bool {
         if passwordApps.contains(app ?? "") { return true }
@@ -175,9 +195,9 @@ public final class History: ObservableObject {
     }
 
     private static let extras = "(SELECT count(*) FROM pictures WHERE clip = clips.id)"
-    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page, name, words, files, sensitive, \(extras)"
+    private static let columns = "id, text, html, rtf, at, kind, app, pin, length(text), page, name, words, files, sensitive, \(extras), inside"
     /// For lists: no formatting, and only the start of long texts.
-    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page, name, substr(words, 1, 1500), files, sensitive, \(extras)"
+    private static let brief = "id, substr(text, 1, 1500), NULL, NULL, at, kind, app, pin, length(text), page, name, substr(words, 1, 1500), files, sensitive, \(extras), inside"
     private static func clip(_ s: OpaquePointer) -> Clip {
         func open(_ d: Data?) -> Data? { d.flatMap { try? ($0 as NSData).decompressed(using: .lzfse) as Data } }
         var c = Clip(text: Store.text(s, 1), html: open(Store.data(s, 2)), rtf: open(Store.data(s, 3)))
@@ -185,6 +205,7 @@ public final class History: ObservableObject {
         c.kind = .init(rawValue: Int(sqlite3_column_int64(s, 5))) ?? .text
         if let files = Store.data(s, 12) { c.fileURLs = try? PropertyListDecoder().decode([URL].self, from: files) }
         c.sensitive = sqlite3_column_int(s, 13) != 0
+        c.inside = Int(sqlite3_column_int64(s, 15))
         c.pictures = Int(sqlite3_column_int64(s, 14)) + 1
         c.app = sqlite3_column_type(s, 6) == SQLITE_NULL ? nil : Store.text(s, 6)
         c.pinned = sqlite3_column_type(s, 7) != SQLITE_NULL
@@ -213,6 +234,7 @@ public final class History: ObservableObject {
         if id < 0 { return secrets.first { $0.id == id } }
         var c = list("SELECT \(Self.columns) FROM clips WHERE id = ?", [id]).first
         if c?.kind == .image { store.run("SELECT data FROM clips WHERE id = ?", [id]) { c?.image = Store.data($0, 0) } }
+        if let n = c?.inside, n > 0 { store.run("SELECT rich FROM clips WHERE id = ?", [id]) { c?.rich = Store.data($0, 0) } }
         if let n = c?.pictures, n > 1 { c?.more = extra(id) }
         return c
     }
@@ -231,12 +253,22 @@ public final class History: ObservableObject {
         return store.change("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
     }
 
+    /// The photos a text item's HTML linked to, now in the text. With none, it only notes that they were looked for.
+    /// False when the item has changed since.
+    @discardableResult
+    public func setPhotos(_ id: Int64, _ rtfd: Data?, for html: Data) -> Bool {
+        guard id > 0, let c = clip(id: id), c.kind == .text, c.html == html else { return false }
+        let now = rtfd.map(c.holding(rtfd:)) ?? c
+        guard now.inside > c.inside else { return store.change("UPDATE clips SET page = '' WHERE id = ?", [id]) }
+        return store.change("UPDATE clips SET page = '', rich = ?, inside = ?, thumb = ? WHERE id = ?", [now.rich, now.inside, now.firstPhoto.flatMap(Self.small), id])
+    }
+
     /// Replaces a text item's words with an edited version. The formatting it was copied with no longer matches, so it goes.
     @discardableResult
     public func setText(_ id: Int64, _ text: String) -> Bool {
         guard id > 0, !text.isEmpty, let c = clip(id: id), c.kind == .text else { return false }
         if c.text == text { return true }
-        return store.change("UPDATE clips SET text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL WHERE id = ?", [text, id])
+        return store.change("UPDATE clips SET text = ?, html = NULL, rtf = NULL, rich = NULL, inside = 0, page = NULL, thumb = NULL WHERE id = ?", [text, id])
     }
 
     /// The text read from a picture. Empty means it was looked at and has none, so it isn't read again.
@@ -311,6 +343,7 @@ public final class History: ObservableObject {
     }
 
     func record(_ pb: NSPasteboard, app: String?, sensitive: Bool, generation: Int) -> Bool {
+        if Self.isPassing(pb) { return false }
         if sensitive, options.passwords != .always {
             guard options.passwords == .once, let t = pb.string(forType: .string), !t.isEmpty, t.count < 10_000, pb.changeCount == generation else { return false }
             addSecret(t, app)
@@ -329,8 +362,17 @@ public final class History: ObservableObject {
             let files = items.compactMap { $0.string(forType: .fileURL).flatMap(URL.init(string:)).flatMap { ($0 as NSURL).filePathURL } }
             if !files.isEmpty { return keep(Clip(files: files)) }
         }
+        let most = options.ignoreLarge ? 20_000_000 : Int.max
+        func words(_ item: NSPasteboardItem) -> String { (item.string(forType: .string) ?? "").replacingOccurrences(of: TextPhotos.mark, with: "") }
+        /// Text with the photos in it.
+        func rich(_ item: NSPasteboardItem) -> Data? {
+            guard options.media else { return nil }
+            if let d = item.data(forType: TextPhotos.rich), d.count <= most, !TextPhotos.pictures(d).isEmpty { return d }
+            guard let d = item.data(forType: .html), d.count <= most else { return nil }
+            return TextPhotos.rtfd(html: String(decoding: d, as: UTF8.self))
+        }
         func picture(_ item: NSPasteboardItem) -> Data? {
-            let words = item.string(forType: .string) ?? ""
+            let words = words(item)
             // Browsers add the address to a copied picture. Word and Excel add a picture to copied text, which stays text.
             guard options.media, words.allSatisfy(\.isWhitespace) || Clip(text: words).link != nil else { return nil }
             return autoreleasepool { Self.png(item) }
@@ -342,11 +384,22 @@ public final class History: ObservableObject {
                 let rest = items[(i + 1)...].compactMap(picture).filter { !options.ignoreLarge || $0.count <= 20_000_000 }
                 if let c = Clip(images: [png] + rest) { return keep(c) }
             }
+            let rich = autoreleasepool { rich(item) }
+            // A photo copied out of a document can come as text with nothing else in it.
+            if let rich, words(item).allSatisfy(\.isWhitespace), let c = Clip(images: TextPhotos.pictures(rich)) { return keep(c) }
             guard let text = item.string(forType: .string) else { continue }
             if text.isEmpty || !options.allowBlank && text.allSatisfy(\.isWhitespace) { continue }
             if options.ignoreLarge && text.count > 50_000 { continue }
-            func extra(_ t: NSPasteboard.PasteboardType) -> Data? { item.data(forType: t).flatMap { $0.count <= 500_000 ? $0 : nil } }
-            return keep(Clip(text: text, html: extra(.html), rtf: extra(.rtf)))
+            // Formatting is only worth a lot of room when there are pictures in it, as Word puts in its RTF.
+            func extra(_ t: NSPasteboard.PasteboardType) -> Data? {
+                item.data(forType: t).flatMap { d in
+                    if d.count <= 500_000 { return d }
+                    let pictured = t == .html ? rich != nil : d.range(of: Data("\\pict".utf8)) != nil
+                    return options.media && pictured && d.count <= most ? d : nil
+                }
+            }
+            let c = Clip(text: text, html: extra(.html), rtf: extra(.rtf))
+            return keep(rich.map(c.holding(rtfd:)) ?? c)
         }
         return false
     }
@@ -371,7 +424,7 @@ public final class History: ObservableObject {
             same = c.more.isEmpty ? ids.first : ids.first { extra($0) == c.more }
         }
         else {
-            store.run("SELECT id FROM clips WHERE text = ? AND kind = ? AND name IS NULL AND files IS ? ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue, c.encodedFiles]) { same = Store.id($0) }
+            store.run("SELECT id FROM clips WHERE text = ? AND kind = ? AND name IS NULL AND files IS ? AND (rich IS ? OR html = ?) ORDER BY ord DESC LIMIT 1", [c.text, c.kind.rawValue, c.encodedFiles, c.rich, pack(c.html)]) { same = Store.id($0) }
         }
         if let same {
             guard store.change("UPDATE clips SET html = ?, rtf = ?, at = ?, app = ?, sensitive = ?, ord = (SELECT max(ord) + 1 FROM clips) WHERE id = ?",
@@ -390,8 +443,8 @@ public final class History: ObservableObject {
         let pin = snippet == nil ? "NULL" : Self.nextPin
         guard c.more.isEmpty || store.exec("SAVEPOINT stack") else { return nil }
         func undo() -> Int64? { if !c.more.isEmpty { store.exec("ROLLBACK TO stack"); store.exec("RELEASE stack") }; return nil }
-        guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data, files, sensitive, name, pin) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \(pin))",
-                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, c.image.flatMap(Self.small), c.image, c.encodedFiles, c.sensitive ? 1 : 0, snippet]) else { return undo() }
+        guard store.run("INSERT INTO clips(ord, at, text, html, rtf, kind, app, thumb, data, files, sensitive, name, rich, inside, pin) VALUES (\(ord), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \(pin))",
+                        [date?.timeIntervalSince1970, c.text, pack(c.html), pack(c.rtf), c.kind.rawValue, c.app, (c.image ?? c.firstPhoto).flatMap(Self.small), c.image, c.encodedFiles, c.sensitive ? 1 : 0, snippet, c.rich, c.inside]) else { return undo() }
         let id = store.insertedID
         for (i, d) in c.more.enumerated() {
             guard autoreleasepool(invoking: { store.run("INSERT INTO pictures(clip, n, data, thumb) VALUES (?, ?, ?, ?)", [id, i + 1, d, Self.small(d)]) }) else { return undo() }
@@ -466,7 +519,7 @@ public final class History: ObservableObject {
         var args: [Any?] = [n.isEmpty ? nil : n]
         if let text {
             guard !text.isEmpty, clip(id: id)?.kind == .text else { return false }
-            changes += ", text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL"
+            changes += ", text = ?, html = NULL, rtf = NULL, rich = NULL, inside = 0, page = NULL, thumb = NULL"
             args.append(text)
         }
         return store.change("UPDATE clips SET \(changes) WHERE id = ?", args + [id])

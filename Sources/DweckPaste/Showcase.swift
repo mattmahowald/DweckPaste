@@ -66,16 +66,24 @@ enum Showcase {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photos = shots.enumerated().map { i, d in let u = folder.appendingPathComponent("Beach \(i + 1).png"); try? d.write(to: u); return u }
         let piles = History(file: nil)
-        for (c, from) in [(Clip(files: [folder.appendingPathComponent("Gone 1.png"), folder.appendingPathComponent("Gone 2.png")]), "com.apple.finder"), (Clip(files: photos), "com.apple.finder"), (Clip(images: Array(shots.prefix(2)))!, "com.apple.Preview"), (Clip(images: shots)!, "com.apple.Preview")] { var c = c; c.app = from; piles.add(c) }
+        let note = NSMutableAttributedString(string: "Trip notes\n\nWe walked out to the point before breakfast.\n")
+        note.addAttribute(.font, value: NSFont.boldSystemFont(ofSize: 18), range: NSRange(location: 0, length: 10))
+        for (i, d) in shots.prefix(2).enumerated() {
+            let file = FileWrapper(regularFileWithContents: d); file.preferredFilename = "\(i).png"
+            note.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: file))); note.append(NSAttributedString(string: "\nBack by ten, and the light had gone.\n"))
+        }
+        let noted = Clip(text: note.string).holding(rtfd: note.rtfd(from: NSRange(location: 0, length: note.length), documentAttributes: [:])!)
+        for (c, from) in [(Clip(files: [photos[2]]), "com.apple.finder"), (noted, "com.apple.Notes"), (Clip(files: [folder.appendingPathComponent("Gone 1.png"), folder.appendingPathComponent("Gone 2.png")]), "com.apple.finder"), (Clip(files: photos), "com.apple.finder"), (Clip(images: Array(shots.prefix(2)))!, "com.apple.Preview"), (Clip(images: shots)!, "com.apple.Preview")] { var c = c; c.app = from; piles.add(c) }
         let stacks = BarModel(piles); stacks.open(); stacks.selected = 0; stacks.flip(stacks.clips[1], 1); stacks.flip(stacks.clips[2], 1)
-        let cards = NSSize(width: 1190, height: Bar.height), rows = NSSize(width: 420, height: SimpleView.row * 8 + 16)
+        let cards = NSSize(width: 1190, height: Bar.height), wide = NSSize(width: 1500, height: Bar.height), rows = NSSize(width: 420, height: SimpleView.row * 8 + 16)
         let text = h.search("Launch").first!, draft = SnippetDraft(text); draft.name = "Kickoff"
         for dark in [false, true] {
             let end = dark ? "-dark" : ""
             save(frame(BarView(model: bar) { _, _ in }, cards, Theme.Radius.panel), dir, "cards" + end, dark)
             save(frame(BarView(model: picked) { _, _ in }, cards, Theme.Radius.panel), dir, "cards-picked" + end, dark)
-            save(frame(BarView(model: stacks) { _, _ in }, cards, Theme.Radius.panel), dir, "cards-stacks" + end, dark)
+            save(frame(BarView(model: stacks) { _, _ in }, wide, Theme.Radius.panel), dir, "cards-stacks" + end, dark)
             save(frame(PreviewView(clip: stacks.clips[2], image: nil, page: 1), NSSize(width: 560, height: 480), Theme.Radius.preview), dir, "preview-stack" + end, dark)
+            save(frame(PreviewView(clip: noted, image: nil), NSSize(width: 560, height: 480), Theme.Radius.preview), dir, "preview-text-photos" + end, dark)
             save(frame(BarView(model: none) { _, _ in }, cards, Theme.Radius.panel), dir, "cards-no-match" + end, dark)
             save(frame(BarView(model: blank) { _, _ in }, cards, Theme.Radius.panel), dir, "cards-empty" + end, dark)
             save(frame(SimpleView(model: list) { _ in }, rows, Theme.Radius.list), dir, "list" + end, dark)

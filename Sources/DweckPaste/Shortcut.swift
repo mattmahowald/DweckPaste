@@ -49,10 +49,13 @@ final class HotKey {
     }
     #if DEBUG
     static var refuse: Shortcut?
+    static var pretend: pid_t?      // the self-test's stand-in for another app pressing the keys
     #endif
     private var ref: EventHotKeyRef?
     private static var actions: [UInt32: () -> Void] = [:]
     private static var installed = false
+    /// While a shortcut's action runs: the process that sent the keys, or 0 when they came from a keyboard.
+    static var sender: pid_t = 0
     private static var next: UInt32 = 1
     let id: UInt32
 
@@ -63,7 +66,11 @@ final class HotKey {
             guard InstallEventHandler(GetApplicationEventTarget(), { _, e, _ in
                 var k = EventHotKeyID()
                 GetEventParameter(e, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &k)
-                HotKey.actions[k.id]?(); return noErr
+                HotKey.sender = e.flatMap { CopyEventCGEvent($0)?.takeRetainedValue() }.map { pid_t($0.getIntegerValueField(.eventSourceUnixProcessID)) } ?? 0
+                #if DEBUG
+                if let p = HotKey.pretend { HotKey.sender = p }
+                #endif
+                HotKey.actions[k.id]?(); HotKey.sender = 0; return noErr
             }, 1, &spec, nil, nil) == noErr else { return nil }
             Self.installed = true
         }
@@ -133,6 +140,16 @@ enum Keyboard {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: paste)
     }
     static var canPaste: Bool { trusted() }
+
+    /// Dictation and automation apps paste by pressing ⌘V themselves. Screen sharing and the on-screen keyboard
+    /// press keys for a person, and like the rest of macOS they live in /System.
+    static func isAutomated(_ sender: pid_t) -> Bool {
+        guard sender > 0, sender != getpid() else { return false }
+        var path = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(sender, &path, UInt32(path.count)) > 0 else { return true }
+        let p = String(cString: path)
+        return !p.hasPrefix("/System/") || p.hasSuffix("/System Events")
+    }
     static func askForPermission() {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
     }

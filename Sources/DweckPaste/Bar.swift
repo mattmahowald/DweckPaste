@@ -361,7 +361,8 @@ final class Preview: NSPanel {
             .boundingRect(with: NSSize(width: w - 40, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
         var h = min(room, max(120, min(460, text * 1.18 + 76)))
         if let r = img?.representations.first, r.pixelsWide > 0 { h = min(room, max(160, min(560, (w - 32) * CGFloat(r.pixelsHigh) / CGFloat(r.pixelsWide) + (c.kind == .image ? 72 : 130)))) }
-        if c.kind == .files, c.isStack { h = min(room, 480) }
+        if c.photoFiles { h = min(room, 480) }
+        if let rich = c.rich { h = min(room, max(160, min(560, RichText.height(rich, width: w - 2 * Theme.Space.lg) + 76))) }
         let y = beside ? max(area.minY + 12, min(bar.midY - h / 2, area.maxY - 12 - h)) : bar.maxY + 12
         setFrame(NSRect(x: beside ? bar.maxX + 12 : bar.midX - w / 2, y: y, width: w, height: h), display: true)
         Glass.fill(contentView!, with: NSHostingView(rootView: PreviewView(clip: c, image: img, page: page)))

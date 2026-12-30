@@ -265,8 +265,8 @@ struct PrivacyPane: View {
                 }
                 if let warning = history.storageWarning { Text(warning).foregroundStyle(.red) }
                 Toggle(isOn: $previews) {
-                    Text("Show link previews")
-                    Text("Visits a copied link’s website to get its title and picture. Skips links that look private.")
+                    Text("Show link previews and web photos")
+                    Text("Visits a copied link’s website for its title and picture, and gets the photos in text copied from web pages. Skips links that look private.")
                 }
             }
             IgnoredApps()
