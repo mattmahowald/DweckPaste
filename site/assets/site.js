@@ -9,20 +9,34 @@
   // ---- The page, copied or pasted -------------------------------------------------------------
   const keys = $("#keys"), flip = $("#flip"), tip = $("#tip");
   const down = (el, ms = 160) => { el?.classList.add("down"); setTimeout(() => el?.classList.remove("down"), ms); };
+  // Pasting bursts out from the V key, where the browser can animate between two states of a page.
+  function paste() {
+    if (still || !document.startViewTransition || document.hidden) return show(false);
+    const b = keys?.lastElementChild.getBoundingClientRect(), near = b && b.bottom > 0 && b.top < innerHeight;
+    root.style.setProperty("--x", (near ? b.left + b.width / 2 : innerWidth / 2) + "px");
+    root.style.setProperty("--y", (near ? b.top + b.height / 2 : innerHeight / 2) + "px");
+    root.classList.add("burst"); root.classList.toggle("fly", !!near);
+    const t = document.startViewTransition(() => show(false));
+    t.finished.finally(() => root.classList.remove("burst", "fly"));
+  }
   function show(raw) {
-    root.classList.remove("intro");
+    const here = $$("main > *").find(s => s.getBoundingClientRect().bottom > 80), was = here?.getBoundingClientRect().top;
+    root.classList.remove("intro"); $$("i", keys || root).forEach(k => k.classList.remove("down"));
     root.classList.toggle("raw", raw); root.classList.toggle("pasted", !raw);
     if (flip) { flip.innerHTML = raw ? "<kbd>⌘V</kbd> <span>Paste this page</span>" : "<kbd>⌘Z</kbd> <span>Undo paste</span>"; }
     keys?.setAttribute("aria-label", raw ? "Paste this page" : "Undo the paste, and see this page as it was copied");
     if (tip && matchMedia("(pointer: coarse)").matches) tip.textContent = raw ? "Now tap the keys again" : "Tap the keys to undo the paste";
     else if (tip) tip.innerHTML = raw ? "Now press <kbd>⌘V</kbd>" : "Press <kbd>⌘Z</kbd> to undo the paste";
+    if (here && scrollY > 0) scrollTo({ top: scrollY + here.getBoundingClientRect().top - was, behavior: "instant" });   // stay on the same section
   }
-  const isRaw = () => root.classList.contains("raw") || root.classList.contains("intro");
-  if (flip) { flip.hidden = false; flip.onclick = () => show(!isRaw()); }
-  if (keys) keys.onclick = () => show(!isRaw());
+  const isRaw = () => root.classList.contains("raw");
+  if (flip) { flip.hidden = false; flip.onclick = () => isRaw() ? paste() : show(true); }
+  if (keys) keys.onclick = () => isRaw() ? paste() : show(true);
   if (root.classList.contains("intro")) {
-    setTimeout(() => { if (root.classList.contains("intro")) down(keys, 230); }, 950);
-    setTimeout(() => { if (root.classList.contains("intro")) show(false); }, 1100);
+    const then = (ms, f) => setTimeout(() => { if (root.classList.contains("intro")) f(); }, Math.max(0, ms - performance.now()));
+    then(2000, () => keys.firstElementChild.classList.add("down"));
+    then(2280, () => keys.lastElementChild.classList.add("down"));
+    then(2420, paste);
   } else show(false);
 
   // ---- One copy, four apps --------------------------------------------------------------------
@@ -109,7 +123,7 @@
     const k = e.key.toLowerCase();
     if (k === "v") {
       if (list?.seen) { e.preventDefault(); list.v(); }
-      else if (isRaw()) { e.preventDefault(); down(keys); show(false); }
+      else if (isRaw()) { e.preventDefault(); down(keys); paste(); }
     } else if (k === "z" && !isRaw()) { e.preventDefault(); show(true); }
   });
   addEventListener("keyup", e => { if (e.key === (mac ? "Meta" : "Control")) list?.up(); });

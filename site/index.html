@@ -22,7 +22,11 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="/assets/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css">
-<script>if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!location.hash)document.documentElement.classList.add("intro")</script>
+<script>
+// The page arrives as a bad paste, then pastes itself properly. Not for reduced motion, links to a section, or visits from this site's other pages.
+(r=>{if(matchMedia("(prefers-reduced-motion: reduce)").matches||location.hash||document.referrer.startsWith(location.origin+"/")||performance.getEntriesByType("navigation")[0]?.type==="back_forward")return;
+r.classList.add("raw","intro");setTimeout(()=>{if(r.classList.contains("intro"))r.classList.remove("raw","intro")},7000)})(document.documentElement)
+</script>
 <link rel="preload" href="/assets/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"DweckPaste","url":"https://dweckpaste.app/","operatingSystem":"macOS 14 or later","applicationCategory":"UtilitiesApplication","description":"A free Mac menu bar app that fixes formatting as you paste, and remembers everything you copy.","downloadUrl":"https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 <script src="/assets/site.js" defer></script>
@@ -51,6 +55,10 @@
 <main id="main">
 <section class="hero on-teal">
 <h1 class="vh">⌘V, but better.</h1>
+<div class="junk" aria-hidden="true">
+<p class="j1">Skip to contentShareSaveCopy link<u>Log in</u>&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;|</p>
+<p class="j2"><i>?</i> [image: logo_FINAL_v2 (1) copy.png]</p>
+</div>
 <div class="say1">
 <div class="k"><button class="keys" id="keys" type="button" aria-label="Paste this page"><i><svg class="ic" aria-hidden="true"><use href="#i-cmd"/></svg></i><i><span>V</span></i></button><span aria-hidden="true">,</span></div>
 <span class="w" aria-hidden="true"><span>but better.</span></span>
@@ -58,6 +66,7 @@
 <div class="under">
 <div>
 <p>DweckPaste is a free Mac menu bar app that fixes formatting as you paste, and remembers everything you copy.</p>
+<ul class="junk" aria-hidden="true"><li class="j3">*&nbsp;&nbsp;Fixes&nbsp;&nbsp;&nbsp;&nbsp;formatting</li><li class="j4">•&nbsp;•&nbsp;o&nbsp;&nbsp;Itâ€™s your clipboard</li><li class="j5">1.&nbsp;1.&nbsp;1.&nbsp;- [ ] **Remembers** everything&amp;nbsp;</li><li class="j6">| Paste | Before | After | |---|:---:| | Lists | ??? | &lt;/span&gt;&lt;/span&gt; |</li><li class="j7">https://dweckpaste.app/?utm_source=clipboard&amp;utm_medium=paste&amp;utm_campaign=why_is_this_here&amp;fbclid=IwAR0oops</li></ul>
 <p class="need">In beta. For macOS 14 or later, on Apple silicon or Intel.</p>
 </div>
 <div><a class="btn" href="https://github.com/mattmahowald/DweckPaste/releases/latest/download/DweckPaste.dmg"><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a><span class="tip" id="tip"></span></div>
