@@ -160,7 +160,7 @@ struct SimpleView: View {
                     ForEach(Array(model.clips.enumerated()), id: \.element.id) { i, c in
                         let on = i == model.selected
                         HStack(spacing: 9) {
-                            Image(systemName: c.symbol).font(.system(size: 12)).frame(width: 18).foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).accessibilityLabel(c.kindName)
+                            Glyph(clip: c, history: model.history, on: on).frame(width: 18).accessibilityLabel(c.kindName)
                             if let n = c.name { Text(n).font(.system(size: 13, weight: .semibold)).lineLimit(1).layoutPriority(1) }
                             Text(c.firstLine(90)).font(.system(size: 13)).lineLimit(1).opacity(c.name == nil ? 1 : 0.7)
                             Spacer(minLength: 0)

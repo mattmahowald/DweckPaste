@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// The title and picture a web page offers for link previews.
 public enum Page {
@@ -11,11 +12,23 @@ public enum Page {
         var title = meta["og:title"] ?? meta["twitter:title"] ?? ""
         if title.isEmpty, let m = titleRE.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)) { title = HTML.unescape(String(html[Range(m.range(at: 1), in: html)!])) }
         title = String(title.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200))
-        let image = (meta["og:image:secure_url"] ?? meta["og:image"] ?? meta["twitter:image"]).flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+        let image = (meta["og:image:secure_url"] ?? meta["og:image"] ?? meta["og:image:url"] ?? meta["twitter:image"] ?? meta["twitter:image:src"]).flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
         return (title, image.flatMap { isPublic($0) ? $0 : nil })
     }
     private static let tagRE = try! NSRegularExpression(pattern: #"<meta\s([^>]*)>"#, options: .caseInsensitive)
     private static let titleRE = try! NSRegularExpression(pattern: #"<title[^>]*>([^<]*)</title"#, options: .caseInsensitive)
+
+    /// What a link leads to: a page to read, a picture to show, or something else that is left alone.
+    public enum Kind { case page, picture, other }
+    /// Goes by what the server calls it. When the server doesn't say, the ending of the name decides.
+    /// An SVG is a drawing made of instructions, and those aren't followed for something from the web.
+    public static func kind(mime: String?, at u: URL) -> Kind {
+        let m = mime?.lowercased() ?? ""
+        if m.contains("html") { return .page }
+        if m.hasPrefix("image/") { return m.contains("svg") ? .other : .picture }
+        guard m.isEmpty || m.hasSuffix("/octet-stream"), let t = UTType(filenameExtension: u.pathExtension) else { return .other }
+        return t.conforms(to: .image) && t != .svg ? .picture : .other
+    }
 
     /// Secure, and on the public internet as far as its name shows.
     public static func isPublic(_ u: URL) -> Bool {

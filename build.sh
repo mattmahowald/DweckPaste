@@ -46,6 +46,11 @@ cat > $app/Contents/Info.plist <<P
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSDesktopFolderUsageDescription</key><string>$name shows a small preview of the files you copy from your Desktop. It only looks at them, and never changes or sends them. Without this, copied files show their icon instead.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>$name shows a small preview of the files you copy from your Documents folder. It only looks at them, and never changes or sends them. Without this, copied files show their icon instead.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>$name shows a small preview of the files you copy from your Downloads folder. It only looks at them, and never changes or sends them. Without this, copied files show their icon instead.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>$name shows a small preview of the files you copy from a removable disk. It only looks at them, and never changes or sends them. Without this, copied files show their icon instead.</string>
+<key>NSNetworkVolumesUsageDescription</key><string>$name shows a small preview of the files you copy from a network disk. It only looks at them, and never changes or sends them. Without this, copied files show their icon instead.</string>
 </dict></plist>
 P
 # A lasting certificate lets macOS see each update as the same app, so it keeps its Accessibility permission.
