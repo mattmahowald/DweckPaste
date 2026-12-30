@@ -359,7 +359,7 @@ do {
     func write(_ d: [(NSPasteboard.PasteboardType, Data)]) { let i = NSPasteboardItem(); for (t, v) in d { i.setData(v, forType: t) }; pb.clearContents(); pb.writeObjects([i]) }
     let red = png(900, .red), blue = png(901, .blue)
     write([(.png, red)]); yes("picture kept", m.record(pb, app: "com.apple.Preview"))
-    let c = m.clips[0], whole = m.clip(id: c.id)!
+    let c = m.search("")[0], whole = m.clip(id: c.id)!
     check("picture card", "\(c.kind) \(c.text) \(c.app ?? "-")", "image Picture 900 × 600 com.apple.Preview")
     yes("queued pictures omit image data", m.listed([c.id]).first?.image == nil)
     yes("picture intact, small version made", whole.image == red && NSBitmapImageRep(data: m.thumb(c.id)!)!.pixelsWide == 480)
@@ -383,6 +383,25 @@ do {
     wm.place(Clip(text: "- a\n- b", html: Data("<ul><li>a</ul>".utf8)), plain: true)
     yes("plain has no formatting, even for word", pb.string(forType: .string) == "- a\n- b" && pb.data(forType: .html) == nil && pb.data(forType: .rtf) == nil)
     wm.activated("mail"); wm.activated("word"); yes("plain stays plain", pb.data(forType: .rtf) == nil)
+
+    let before = pb.changeCount
+    var password = Clip(text: "once"); password.secret = true
+    yes("a password cannot be combined with a picture", !wm.place([whole, password]) && pb.changeCount == before)
+    yes("a missing full picture cancels the entire write", !wm.place([fc, c]) && pb.changeCount == before)
+    let rich = Clip(text: "caption", html: Data("<b>caption</b>".utf8), rtf: Data(#"{\rtf1\b caption}"#.utf8))
+    wm.place([rich, whole])
+    let batch = wm.generation
+    wm.activated("mail"); wm.activated("word")
+    let pair = pb.pasteboardItems ?? []
+    yes("formatting rules cannot collapse a selection", wm.canPaste(batch) && !wm.converted && pair.count == 2
+        && pair[0].data(forType: .html) == rich.html && pair[0].data(forType: .rtf) == rich.rtf
+        && pair[1].data(forType: .png) == red && pair[1].data(forType: .tiff) != nil)
+    wm.place([whole, rich], plain: true)
+    let plainPair = pb.pasteboardItems ?? []
+    yes("plain paste keeps a picture without words", plainPair.count == 2 && plainPair[0].data(forType: .png) == red
+        && plainPair[1].string(forType: .string) == "caption" && plainPair[1].data(forType: .html) == nil)
+    wm.place([fc, Clip(files: [odd])])
+    yes("several file cards preserve all file URLs in order", pb.pasteboardItems?.compactMap { $0.string(forType: .fileURL) } == [doc, folder, odd].map(\.absoluteString))
 
     check("colors", ["#fff", "#1A2B3C", "1a2b3c", "#11223344", "235442", "facade", "#12345", "red", "#fff x"].map { Clip(text: $0).color == nil ? "0" : "1" }.joined(), "111100000")
     check("color value", "\(Clip(text: "#FF000080").color!.map { Int($0 * 255) })", "[255, 0, 0, 128]")

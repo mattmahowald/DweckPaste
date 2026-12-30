@@ -10,7 +10,9 @@ public final class Watcher {
     public var onCopy: (() -> Void)?
     public var cleanups: (String?) -> Cleanups = { _ in .none }
     public private(set) var front: String?
-    public private(set) var current: Int64?
+    /// A selection containing media doesn't belong to any one history card.
+    private var currentIDs: [Int64] = []
+    public var current: Int64? { currentIDs.count == 1 ? currentIDs.first : nil }
     public private(set) var generation: Int
     private var source: String?
     private var protected = false
@@ -24,7 +26,7 @@ public final class Watcher {
         protected = History.passwordApps.contains(front ?? "") || Self.office.contains(front?.lowercased() ?? "")
         history?.removed = { [weak self] id in
             guard let self, current == id else { return }
-            current = nil
+            currentIDs = []
             if id < 0 { forget(ifUnchangedSince: generation) }
         }
     }
@@ -39,11 +41,11 @@ public final class Watcher {
         if let id = current, id < 0, pb.string(forType: .string)?.isEmpty ?? true { history?.delete(id) }
         generation = n
         clip.discard()
-        source = front; manual = false; consumed = false; current = nil
+        source = front; manual = false; consumed = false; currentIDs = []
         let sensitive = History.isSensitive(pb, app: front)
         protected = sensitive || Self.office.contains(front?.lowercased() ?? "")
-        if let history, shouldRecord(), history.record(pb, app: front, sensitive: sensitive, generation: n) {
-            current = history.latest
+        if let history, shouldRecord(), history.record(pb, app: front, sensitive: sensitive, generation: n), let id = history.latest {
+            currentIDs = [id]
         }
         onCopy?()
     }
@@ -76,29 +78,32 @@ public final class Watcher {
     /// Puts a remembered copy on the clipboard. A plain paste skips formatting and clean-ups.
     @discardableResult
     public func place(_ c: Clip, plain: Bool = false) -> Bool {
+        place([c], plain: plain)
+    }
+
+    /// Publish every item in pick order in a single clipboard generation.
+    @discardableResult
+    public func place(_ clips: [Clip], plain: Bool = false) -> Bool {
+        guard let first = clips.first, clips.count == 1 || !clips.contains(where: \.secret) else { return false }
         let before = pb.changeCount
-        let objects: [NSPasteboardWriting]
-        let sensitive = c.secret || c.sensitive || History.passwordApps.contains(c.app ?? "")
-        if c.kind == .files, !plain { objects = c.files.map { $0 as NSURL } }
-        else {
-            let i = NSPasteboardItem()
-            if let d = c.image {
-                i.setData(d, forType: .png)
-                if let t = NSBitmapImageRep(data: d)?.tiffRepresentation(using: .lzw, factor: 0) { i.setData(t, forType: .tiff) }
-            } else {
-                i.setString(c.text, forType: .string)
-                if sensitive { i.setData(Data(), forType: ClipSession.concealed) }
-                if !plain, let h = c.html { i.setData(h, forType: .html) }
-                if !plain, let r = c.rtf { i.setData(r, forType: .rtf) }
-            }
-            objects = [i]
+        let sensitive = clips.contains { $0.secret || $0.sensitive || History.passwordApps.contains($0.app ?? "") }
+        var parts = plain ? clips.map(\.plainCopy) : clips
+        if plain, parts.count > 1, parts.allSatisfy({ $0.kind == .text }) {
+            parts = [Clip(text: parts.map(\.text).joined(separator: "\n"))]
+        }
+        let mixed = parts.contains { $0.kind != parts[0].kind }
+        var objects: [NSPasteboardWriting] = []
+        for part in parts {
+            // Release decoded bitmaps between photos, even for a large selection.
+            guard let items = autoreleasepool(invoking: { part.pasteboardItems(mixed: mixed, concealed: sensitive) }) else { return false }
+            objects += items
         }
         guard let placed = pb.replaceContents(with: objects, ifUnchangedSince: before) else { return false }
         clip.discard()
         generation = placed
-        current = c.id == 0 ? nil : c.id
+        currentIDs = clips.count == 1 && first.id == 0 ? [] : clips.map(\.id)
         source = nil; manual = plain; consumed = false
-        protected = sensitive || Self.office.contains(c.app?.lowercased() ?? "")
+        protected = clips.count > 1 || sensitive || Self.office.contains(first.app?.lowercased() ?? "")
         prepare()
         return pb.changeCount == generation && (generation == placed || clip.isOurs)
     }
@@ -108,7 +113,7 @@ public final class Watcher {
     /// Leave the bytes available to the destination for a moment, but refuse another dispatch.
     public func consumeSecret() -> Bool {
         guard let id = current, id < 0, canPaste(generation) else { return false }
-        consumed = true; current = nil
+        consumed = true; currentIDs = []
         history?.delete(id)
         return true
     }
@@ -116,7 +121,7 @@ public final class Watcher {
     public func clearHistory(pinnedToo: Bool) -> Bool {
         guard let history else { return false }
         noticeCopy()
-        let removed = current.flatMap { history.clip(id: $0) }.map { pinnedToo || !$0.pinned } ?? false
+        let removed = history.listed(currentIDs).contains { pinnedToo || !$0.pinned }
         guard history.clear(pinnedToo: pinnedToo) else { return false }
         if removed { forget(ifUnchangedSince: generation) }
         return true
@@ -125,12 +130,64 @@ public final class Watcher {
     public func forget(ifUnchangedSince n: Int) {
         guard generation == n, pb.changeCount == n else { return }
         generation = pb.clearContents()
-        clip.discard(); current = nil; consumed = false
+        clip.discard(); currentIDs = []; consumed = false
     }
 
     public func restoreNow() {
         clip.restore()
         if clip.isOurs { generation = clip.ownCount }
         manual = true
+    }
+}
+
+private extension Clip {
+    /// A picture with no recognized words stays a picture, even in a plain paste.
+    var plainCopy: Clip {
+        if kind != .image { return Clip(text: text) }
+        guard let words, !words.isEmpty else { return self }
+        return Clip(text: words)
+    }
+
+    func pasteboardItems(mixed: Bool, concealed: Bool) -> [NSPasteboardWriting]? {
+        switch kind {
+        case .text:
+            let item = NSPasteboardItem()
+            item.setString(text, forType: .string)
+            if concealed { item.setData(Data(), forType: ClipSession.concealed) }
+            if let html { item.setData(html, forType: .html) }
+            if let rtf { item.setData(rtf, forType: .rtf) }
+            return [item]
+        case .image:
+            guard let image else { return nil }
+            let item = NSPasteboardItem()
+            item.setData(image, forType: .png)
+            if let tiff = NSBitmapImageRep(data: image)?.tiffRepresentation(using: .lzw, factor: 0) {
+                item.setData(tiff, forType: .tiff)
+            }
+            if mixed {
+                let wrapper = FileWrapper(regularFileWithContents: image)
+                wrapper.preferredFilename = "Picture.png"
+                item.addRichText(NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper)))
+            }
+            return [item]
+        case .files:
+            guard !files.isEmpty else { return nil }
+            if !mixed { return files.map { $0 as NSURL } }
+            return files.map { url in
+                let item = NSPasteboardItem()
+                item.setString(url.absoluteString, forType: .fileURL)
+                item.addRichText(NSAttributedString(string: url.lastPathComponent, attributes: [.link: url]))
+                return item
+            }
+        }
+    }
+}
+
+private extension NSPasteboardItem {
+    /// Rich text views otherwise choose only the files or pictures and drop the surrounding text.
+    func addRichText(_ text: NSAttributedString) {
+        if let data = text.rtfd(from: NSRange(location: 0, length: text.length), documentAttributes: [:]) {
+            setData(data, forType: .rtfd)
+        }
     }
 }

@@ -51,7 +51,7 @@ Press **⇧⌘V** to see the same history as cards, like the picture at the top 
 
 ## Several copies at once
 
-Pick the cards you want and paste them as one block, in the order you picked them. Or copy several things in a row and paste them one at a time, in order, with ⌘V.
+Pick several pictures, files and text cards and paste them together in the order you picked them. Or copy several things in a row and paste them one at a time with ⌘V.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/several-dark.png">
@@ -119,21 +119,23 @@ Press **⇧⌘V** to open them. They show text, links with their title and pictu
 <summary><b>Pasting several copies</b></summary>
 <br>
 
-**As one block.** In the cards, press **⌥S** on each copy you want, or ⌘-click it. They are numbered in the order you pick them, and paste in that order, each starting on a new line.
+**Together.** Open the cards with **⇧⌘V**. Press **⌥S** or ⌘-click to pick the first card, then click any other cards you want. Click a picked card again to deselect it. The numbers show the paste order.
+
+You can pick several pictures or mix pictures, files and text. Text alone becomes one block with each copy on a new line. When you include pictures or files, DweckPaste puts the individual items on the clipboard together. If an app accepts only one item or one kind of content, use **⌘Return** and then **⌘V** for each card.
 
 | With cards picked | |
 |---|---|
-| **Return** | Paste them as one block |
-| **⇧Return** | Paste the block as plain text |
-| **⌥Return** | Copy the block without pasting |
-| **⌘Return** | Paste them one at a time instead |
+| **Return** | Paste the picks together |
+| **⇧Return** | Paste plain text, including file paths and words read from pictures. Pictures without words stay pictures |
+| **⌥Return** or **⌘C** | Copy the picks without pasting |
+| **⌘Return** | Queue the picks for pasting one at a time |
 | **Esc** | Clear the picks |
 
 **One at a time.** Set a simple list shortcut in **Settings > Shortcuts** and allow pasting when prompted. The default shortcut is ⌘V. Click the menu bar icon and choose **Paste Copies in Order**. Copy as many things as you need, then press ⌘V once for each: the first ⌘V pastes the first thing you copied, the next ⌘V the second, and so on. After the last one, ⌘V pastes normally again.
 
 While copies are waiting, the menu bar icon becomes a stack with the number left. Hold ⌘ after V to see them. To stop early, hold ⌘ and press **Esc**, or choose Paste Copies in Order again.
 
-Either way, lists and headings are fixed for the app you paste into, as with any other copy. Only text can be joined into a block. A one-paste password can wait its turn in a queue and is excluded from combined copies.
+Text blocks and individual pastes use the formatting rules for the receiving app. Mixed selections keep the original formats. A one-paste password can wait its turn in a queue and is excluded from combined copies.
 </details>
 
 <details>

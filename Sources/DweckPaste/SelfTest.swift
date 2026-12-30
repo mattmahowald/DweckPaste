@@ -58,6 +58,13 @@ enum SelfTest {
             let l = app.simple
             func clip() -> String? { pb.string(forType: .string) }
             func press() { hot(Key.simple); l.finish() }
+            func picture(_ words: String) -> Data {
+                let i = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in
+                    NSColor.white.setFill(); r.fill()
+                    (words as NSString).draw(at: NSPoint(x: 40, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]); return true
+                }
+                return NSBitmapImageRep(data: i.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+            }
 
             // These checks run before opening a panel, including in the release workflow.
             let mine = Shortcut.saved(Key.simple)
@@ -144,6 +151,55 @@ enum SelfTest {
                 check("deleting the current password card clears it", clip() == nil)
                 Keyboard.press = { _ in true }
                 _ = app.watcher.clearHistory(pinnedToo: true)
+            }
+            do {
+                let first = picture("One"), second = picture("Two")
+                h.add(Clip(image: first)!); let one = h.latest!
+                h.add(Clip(image: second)!); let two = h.latest!
+                h.add(Clip(text: "Caption")); let caption = h.latest!
+                let files = [URL(fileURLWithPath: "/tmp/a b.jpg"), URL(fileURLWithPath: "/tmp/c.pdf")]
+                h.add(Clip(files: files)); let docs = h.latest!
+                func pick(_ id: Int64) {
+                    m.selected = m.clips.firstIndex { $0.id == id }!
+                    key(kVK_ANSI_S, "s", .option)
+                }
+                m.open(); pick(two); pick(one); key(kVK_ANSI_C, "c", .command)
+                check("copy keeps both original pictures in pick order", pb.pasteboardItems?.compactMap { $0.data(forType: .png) } == [second, first])
+                if dir.isEmpty { m.open() } else {
+                    Held.modifiers = { [.command, .shift] }
+                    hot(); hot(); wait(0.3)
+                }
+                pick(two); pick(docs); pick(caption); pick(docs); pick(one); pick(docs)
+                check("pictures, words and files can be picked and deselected in any order", m.marked == [two, caption, one, docs])
+                if !dir.isEmpty {
+                    Held.modifiers = { [] }; wait(0.2)
+                    check("releasing the shortcut keeps marked cards open", b.isVisible && !b.holding)
+                    shot(face(b), "mixed-selection")
+                }
+                var dispatches = 0
+                Keyboard.press = { _ in dispatches += 1; return true }
+                d.set(true, forKey: Key.panelPastes)
+                key(kVK_Return, "\r"); wait(0.2)
+                let items = pb.pasteboardItems ?? []
+                check("return sends one paste with every item in place", dispatches == 1 && items.count == 5 && items[0].data(forType: .png) == second
+                      && items[1].string(forType: .string) == "Caption" && items[2].data(forType: .png) == first
+                      && items.suffix(2).compactMap { $0.string(forType: .fileURL) } == files.map(\.absoluteString))
+                app.watcher.noticeCopy()
+                check("mixed copy is not recorded as just one of its parts", h.count == 4 && app.watcher.current == nil)
+                m.open(); pick(one); pick(caption); pick(two); key(kVK_Return, "\r", .option)
+                let view = NSTextView()
+                view.isRichText = true; view.importsGraphics = true
+                check("a rich text field receives the caption between both pictures",
+                      view.readSelection(from: pb) && view.string == "\u{fffc}\nCaption\n\u{fffc}")
+                m.open(); pick(two); pick(caption); key(kVK_Return, "\r", .command)
+                check("copy and queue don't dispatch another paste", dispatches == 1 && app.stack.ids == [two, caption])
+                app.stopStack()
+                d.set(false, forKey: Key.panelPastes)
+                Keyboard.press = { _ in true }
+                h.setWords(one, "One")
+                b.chooseMany?([one, caption, docs], .plain)
+                check("plain paste joins picture text, words and paths", clip() == "One\nCaption\n/tmp/a b.jpg\n/tmp/c.pdf" && pb.data(forType: .png) == nil)
+                check("clearing history clears a recalled group", app.watcher.clearHistory(pinnedToo: true) && clip() == nil)
             }
             if dir.isEmpty { finish() }
 
@@ -351,13 +407,6 @@ enum SelfTest {
             for c in h.search("") where c.secret { h.delete(c.id) }
             for c in h.search("", limit: 99, pinsFirst: false) where c.text.hasPrefix("in order") || c.text.hasPrefix("- one") || c.text.hasPrefix("1. three") || ["copied before", "after the password"].contains(c.text) { h.delete(c.id) }
             // The words in pictures
-            func picture(_ words: String) -> Data {
-                let i = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in
-                    NSColor.white.setFill(); r.fill()
-                    (words as NSString).draw(at: NSPoint(x: 40, y: 60), withAttributes: [.font: NSFont.systemFont(ofSize: 56), .foregroundColor: NSColor.black]); return true
-                }
-                return NSBitmapImageRep(data: i.tiffRepresentation!)!.representation(using: .png, properties: [:])!
-            }
             func copyPicture(_ p: Data) -> Int64 { let i = NSPasteboardItem(); i.setData(p, forType: .png); pb.clearContents(); pb.writeObjects([i]); wait(0.6); return h.latest! }
             func read(_ id: Int64) -> String? { for _ in 0..<24 where h.clip(id: id)?.words == nil { wait(0.25) }; return h.clip(id: id)?.words }
             let png = picture("Marmalade recipe 7731"), shotID = copyPicture(png), pictures = h.count
