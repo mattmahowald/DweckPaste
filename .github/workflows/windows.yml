@@ -39,7 +39,7 @@ jobs:
       - name: Test
         run: dotnet test --solution DweckPaste.slnx -c Release --no-build
       - name: Publish
-        run: dotnet publish src/DweckPaste.App/DweckPaste.App.csproj -c Release -r win-x64 --self-contained true -o publish
+        run: dotnet publish src/DweckPaste.Desktop/DweckPaste.Desktop.csproj -c Release -r win-x64 --self-contained true -o publish
       # Every window, drawn with a made-up history and saved as a picture, since nobody is watching this machine.
       - name: Draw every window
         shell: pwsh

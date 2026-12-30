@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>DweckPaste</AssemblyName>
+    <RootNamespace>DweckPaste.Desktop</RootNamespace>
+    <ApplicationIcon>DweckPaste.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Following Windows' light and dark setting is still marked as a preview in WPF. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Windows Forms is here for the notification area icon only; its everyday names would clash with WPF's. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DweckPaste.Core\DweckPaste.Core.csproj" />
+    <ProjectReference Include="..\DweckPaste.Windows\DweckPaste.Windows.csproj" />
+  </ItemGroup>
+</Project>
