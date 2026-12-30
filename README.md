@@ -34,6 +34,17 @@ Text copied from an AI chat or a web page often lands in a document as stray das
 
 Nested lists, numbering, tables, links, quotes and code come across too. Copies from Office apps, files and pictures are never changed.
 
+## Cleaner text, too
+
+DweckPaste also tidies text on its way into another app. Two clean-ups are on from the start:
+
+- **Tracking comes out of links.** `utm_source`, `fbclid`, `gclid` and the like go. The rest of the link stays exactly as it was.
+- **Invisible characters go.** These are the zero-width characters and non-breaking spaces that AI chats and web pages leave behind.
+
+Two more are there if you want them: trimming blank space from the ends and from piles of blank lines, and making quotes all straight or all curly. Choose them in **Settings > App Rules**, for every app or differently for one.
+
+Your history keeps what you copied, so nothing is lost. Code is never tidied, and neither are passwords, files, pictures or copies from Office apps. A copy pasted straight back into the app it came from is left exactly as it was, and so is anything you paste as plain text.
+
 ## Your history, still under ⌘V
 
 A quick ⌘V pastes the way it always has. Keep ⌘ held and your recent copies appear.
@@ -62,7 +73,10 @@ Press **⇧⌘V** to see your history as cards: text, links with their title and
 | **⌘1** to **⌘9** | Paste by number |
 | **Space** | Preview |
 | **⌥P** | Pin to the front |
+| **⌘E** | Edit before pasting |
 | **⌘Delete** | Remove |
+
+**⌘E** opens a text item in a small editor. Save it to change the item in your history, or press **⌘Return** to save and paste it straight away. Text that was copied with formatting is edited as its words, and Markdown still becomes lists and bold when pasted. Pictures, files and passwords can't be edited.
 
 Your history has no size limit unless you set one, and you can change both shortcuts.
 

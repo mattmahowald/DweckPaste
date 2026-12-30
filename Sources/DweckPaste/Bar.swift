@@ -66,6 +66,7 @@ final class Bar: NSPanel {
     let model: BarModel
     var choose: ((Int64, Use) -> Void)?
     var settings: (() -> Void)?
+    var edit: ((Int64) -> Void)?
     private lazy var preview = Preview(model)
     private var shortcut: Shortcut?
     private var timer: Timer?
@@ -163,7 +164,13 @@ final class Bar: NSPanel {
         hide(); choose?(c.id, u)
     }
 
-    enum Action { case use(Use), pin, preview, delete, more }
+    /// Text can be changed before it is pasted. Pictures, files and passwords can't.
+    private func edit(_ c: Clip) {
+        guard c.editable else { NSSound.beep(); return }
+        hide(); edit?(c.id)
+    }
+
+    enum Action { case use(Use), pin, preview, delete, more, edit }
     private func act(_ c: Clip, _ a: Action) {
         if case .more = a { model.more(); return }
         guard let i = model.clips.firstIndex(where: { $0.id == c.id }) else { return }
@@ -173,6 +180,7 @@ final class Bar: NSPanel {
         case .pin: model.pin(c); changed()
         case .preview: model.previewing = true; changed()
         case .delete: model.delete(c.id); changed()
+        case .edit: edit(c)
         case .more: break
         }
     }
@@ -207,6 +215,7 @@ final class Bar: NSPanel {
             }
             if letter == "p", mods == .option || mods == .command, let c = model.clip { model.pin(c); changed(); return true }
             if letter == "c", mods == .command, (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0 { pick(.copy); return true }
+            if letter == "e", mods == .command, let c = model.clip { edit(c); return true }
             if letter == ",", mods == .command { hide(); settings?(); return true }
             if mods == .command, editSearch(letter) { return true }
             return holding      // a letter with the shortcut held isn't typing

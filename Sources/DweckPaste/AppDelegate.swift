@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var history = History(file: Prefs.historyFile, options: Prefs.history)
     lazy var bar = Bar(history: history)
     lazy var simple = SimpleList(history: history)
+    lazy var editor = Editor(history: history)
     #if DEBUG
     let pb = (ProcessInfo.processInfo.environment["DWECK_SELFTEST"] ?? ProcessInfo.processInfo.environment["DWECK_PICTURES"]) == nil ? NSPasteboard.general : NSPasteboard(name: .init("local.dweckpaste.selftest"))
     #else
@@ -54,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         simple.choose = { [weak self] id in self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) }
         simple.usual = { [weak self] after in self?.pressPaste(after: after) }
         bar.settings = { [weak self] in self?.openSettings() }
+        bar.edit = { [weak self] id in self?.editor.open(id) }
+        editor.saved = { [weak self] id, paste in
+            // An edited item that is on the clipboard is put there again, so the old words can't be pasted.
+            if paste { self?.use(id, paste: Prefs.d.bool(forKey: Key.panelPastes)) } else if self?.current == id { self?.use(id, paste: false) }
+        }
+        // Passwords are pasted exactly as they were copied.
+        watcher.cleanups = { [rules] front, origin in Prefs.passwordApps.contains(origin ?? "") ? .none : rules.cleanups(for: front) }
         recorded = pb.types?.contains(.string) ?? false
         watcher.paused = Prefs.d.bool(forKey: Key.paused)
         applyPrefs()
@@ -116,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func pressed(_ s: Shortcut) {
         // Adding Shift while the simple list is up goes back the other way.
         if simple.holding, !simple.model.searching { simple.step(-1); return }
+        if s.isPlainPaste, editor.isKeyWindow { editor.pasteIntoSearch(); return }
         watcher.noticeCopy()
         // ⌘V still pastes what isn't in the history.
         if s.isPlainPaste, !bar.isVisible, !recorded || history.count == 0 { pressPaste(after: 0); return }
@@ -125,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func pressedSimple(_ s: Shortcut) {
         if bar.isVisible { bar.pasteIntoSearch(); return }
         if simple.model.searching { simple.pasteIntoSearch(); return }
+        if editor.isKeyWindow { editor.pasteIntoSearch(); return }
         watcher.noticeCopy()
         if !simple.holding, !recorded { pressPaste(after: 0); return }
         simple.pressed(s, current: current ?? history.current?.id)
@@ -247,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let converted = watcher.converted
-        menu.addItem(NSMenuItem(title: watcher.paused ? "Converting is paused" : converted ? "Clipboard converted: \(watcher.clip.current.title)" : "Clipboard is unchanged", action: nil, keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: watcher.paused ? "Converting is paused" : converted ? (watcher.clip.current == .original ? "Clipboard tidied for pasting" : "Clipboard converted: \(watcher.clip.current.title)") : "Clipboard is unchanged", action: nil, keyEquivalent: ""))
         if let id = front?.bundleIdentifier {
             let sub = NSMenu()
             for f in Format.allCases {

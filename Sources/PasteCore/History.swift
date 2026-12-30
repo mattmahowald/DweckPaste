@@ -150,6 +150,14 @@ public final class History {
         store.run("UPDATE clips SET page = ?, thumb = ? WHERE id = ?", [title, image.flatMap(Self.small), id])
     }
 
+    /// Replaces a text item's words with an edited version. The formatting it was copied with no longer matches, so it goes.
+    @discardableResult
+    public func setText(_ id: Int64, _ text: String) -> Bool {
+        guard id > 0, !text.isEmpty, let c = clip(id: id), c.kind == .text else { return false }
+        if c.text == text { return true }
+        return store.run("UPDATE clips SET text = ?, html = NULL, rtf = NULL, page = NULL, thumb = NULL WHERE id = ?", [text, id])
+    }
+
     // MARK: Passwords
 
     /// Kept in memory only. Their ids are negative.

@@ -9,7 +9,7 @@ final class SettingsTabs: NSTabViewController {
         tabStyle = .toolbar
         add("General", "gearshape", 660, GeneralTab())
         add("History", "clock", 690, HistoryTab(history: history))
-        add("App Rules", "list.bullet", 520, RulesView(rules: rules))
+        add("App Rules", "list.bullet", 680, RulesView(rules: rules))
         add("Ignored Apps", "hand.raised", 420, IgnoredView())
     }
     required init?(coder: NSCoder) { fatalError() }

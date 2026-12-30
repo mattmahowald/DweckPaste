@@ -88,7 +88,7 @@ struct BarView: View {
                 .font(.system(size: 14)).padding(.horizontal, 12).frame(width: 300, height: 32)
                 .background(Capsule().fill(.primary.opacity(0.07)))
                 Spacer()
-                HStack(spacing: 14) { hint("↩", Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin") }
+                HStack(spacing: 14) { hint("↩", Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘E", "Edit") }
             }
             .padding(.horizontal, 20)
             if model.clips.isEmpty {
@@ -122,6 +122,7 @@ struct BarView: View {
                                 Button("Paste") { act(c, .use(.normal)) }
                                 if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
                                 Button("Copy") { act(c, .use(.copy)) }
+                                if c.editable { Button("Edit…") { act(c, .edit) } }
                                 Divider()
                                 if !c.secret {
                                     Button("Preview") { act(c, .preview) }
