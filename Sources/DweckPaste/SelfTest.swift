@@ -159,6 +159,44 @@ enum SelfTest {
             secret("pa55-three"); pb.clearContents(); wait(0.6); check("cleared by its manager, gone here", !h.search("").contains { $0.secret })
             secret("pa55-four"); app.dropOldPasswords(olderThan: 0); check("unused passwords expire", !h.search("").contains { $0.secret } && pb.string(forType: .string) == nil)
 
+            // Pasting in order. No keys are really pressed: each press of ⌘V is counted instead.
+            var presses = 0; Keyboard.trusted = { true }; Keyboard.press = { presses += 1 }
+            func clip() -> String? { pb.string(forType: .string) }
+            func press() { hot(Key.simple); wait(0.5) }      // the shortcut steps aside for a moment after each paste
+            Held.modifiers = { [] }; copy("copied before"); app.toggleStack()
+            check("starting it waits for copies", app.stack.active && app.stack.ids.isEmpty)
+            press(); check("with nothing waiting, pasting is as usual", presses == 1 && clip() == "copied before" && app.stack.active)
+            copy("in order 1"); copy("in order 2"); copy("in order 3")
+            check("copies wait their turn, and the menu says so", app.stack.ids.count == 3 && app.menu(options: false).items.contains { $0.title == "Paste Copies in Order (3 waiting)" && $0.state == .on })
+            press(); check("the first press pastes the oldest", presses == 2 && clip() == "in order 1" && app.stack.ids.count == 2)
+            press(); check("the next press pastes the next", presses == 3 && clip() == "in order 2" && app.stack.ids.count == 1)
+            copy("in order 4"); Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35)
+            check("holding shows only what is left, in order", l.isVisible && l.model.clips.map(\.text) == ["in order 3", "in order 4"] && l.model.selected == 0); shot(l.contentView!, "stack")
+            Held.modifiers = { [] }; wait(0.5); press()
+            check("the last one ends it", presses == 5 && clip() == "in order 4" && !app.stack.active)
+            press(); check("then pasting is back to normal", presses == 6 && clip() == "in order 4")
+            app.toggleStack(); copy("in order 5"); Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35)
+            Held.escape = { true }; wait(0.1); Held.escape = { false }; Held.modifiers = { [] }; wait(0.3)
+            check("escape stops it and pastes nothing", !app.stack.active && !l.isVisible && presses == 6 && clip() == "in order 5")
+            app.toggleStack(); secret("pa55-stack"); copy("after the password"); press()
+            check("a password waits its turn too", presses == 7 && clip() == "pa55-stack" && app.stack.ids.count == 1)
+            wait(1.0); check("and still lasts for one paste only", !h.search("").contains { $0.secret } && clip() == nil)
+            press(); check("the rest follows it", presses == 8 && clip() == "after the password" && !app.stack.active)
+
+            // Several cards as one block.
+            copy("- one\n- two"); copy("1. three\n2. four"); secret("pa55-merge"); let before3 = h.count
+            func at(_ t: String) { m.selected = m.clips.firstIndex { $0.secret ? t.isEmpty : $0.text == t }!; key(kVK_ANSI_S, "s", .option) }
+            hot(); wait(0.3); at(""); check("a password can't be picked", m.marked.isEmpty)
+            at("- one\n- two"); at("1. three\n2. four"); check("option-S picks cards, in order", m.marked.count == 2 && m.clips.first { $0.id == m.marked[0] }?.text == "- one\n- two"); wait(0.2); shot(b.contentView!, "picked")
+            key(kVK_Escape); check("escape drops the picks first", b.isVisible && m.marked.isEmpty)
+            at("- one\n- two"); at("1. three\n2. four"); key(kVK_Return, "\r")
+            check("return gives them as one block", !b.isVisible && clip() == "- one\n- two\n1. three\n2. four" && h.count == before3 + 1 && h.clip(at: 0)?.text == clip())
+            hot(); wait(0.3); at("1. three\n2. four"); at("- one\n- two"); key(kVK_Return, "\r", .command)
+            check("command-return lines them up instead", !b.isVisible && app.stack.active && app.stack.ids.count == 2 && presses == 8)
+            press(); let turn = clip(); press(); check("and they paste one at a time, in the order picked", presses == 10 && turn == "1. three\n2. four" && clip() == "- one\n- two" && !app.stack.active)
+            Keyboard.trusted = { AXIsProcessTrusted() }
+            for c in h.search("") where c.secret { h.delete(c.id) }
+            for c in h.recent(99) where c.text.hasPrefix("in order") || c.text.hasPrefix("- one") || c.text.hasPrefix("1. three") || ["copied before", "after the password"].contains(c.text) { h.delete(c.id) }
             // The words in pictures
             func picture(_ words: String) -> Data {
                 let i = NSImage(size: NSSize(width: 900, height: 200), flipped: false) { r in

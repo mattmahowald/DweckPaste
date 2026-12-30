@@ -62,11 +62,30 @@ Press **⇧⌘V** to see your history as cards: text, links with their title and
 | **⌘1** to **⌘9** | Paste by number |
 | **Space** | Preview |
 | **⌥P** | Pin to the front |
+| **⌥S** | Pick it, to paste several together |
 | **⌘S** | Save as a snippet, or edit one |
 | **⌘N** | New snippet |
 | **⌘Delete** | Remove |
 
 Your history has no size limit unless you set one, and you can change both shortcuts.
+
+## Several copies at once
+
+**As one block.** In the cards, press **⌥S** on each copy you want, or ⌘-click it. They are numbered in the order you pick them, and paste in that order, each starting on a new line.
+
+| With cards picked | |
+|---|---|
+| **Return** | Paste them as one block |
+| **⇧Return** | Paste the block as plain text |
+| **⌥Return** | Copy the block without pasting |
+| **⌘Return** | Paste them one at a time instead |
+| **Esc** | Clear the picks |
+
+**One at a time.** Click the menu bar icon and choose **Paste Copies in Order**. Copy as many things as you need, then press ⌘V once for each: the first ⌘V pastes the first thing you copied, the next ⌘V the second, and so on. After the last one, ⌘V pastes normally again.
+
+While copies are waiting, the menu bar icon becomes a stack with the number left. Hold ⌘ after V to see them. To stop early, hold ⌘ and press **Esc**, or choose Paste Copies in Order again.
+
+Either way, lists and headings are fixed for the app you paste into, as with any other copy. Only text can be joined into a block. A password is never joined, and when it is pasted in turn it still disappears after that one paste.
 
 ## Snippets for what you paste again and again
 

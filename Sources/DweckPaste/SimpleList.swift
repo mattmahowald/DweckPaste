@@ -10,6 +10,8 @@ final class SimpleList: NSPanel {
     var choose: ((Int64) -> Void)?
     /// Nothing else was picked, so paste what is on the clipboard.
     var usual: ((_ after: Double) -> Void)?
+    /// Esc was pressed, which also stops pasting in order.
+    var escaped: (() -> Void)?
     private var shortcut: Shortcut?
     private var timer: Timer?
     private var since = Date()
@@ -30,17 +32,18 @@ final class SimpleList: NSPanel {
     override var canBecomeKey: Bool { true }
     override func resignKey() { super.resignKey(); if isVisible { cancel() } }     // clicked elsewhere
 
-    func pressed(_ s: Shortcut, current: Int64?) {
+    /// `queue` is the copies waiting to be pasted in order; the list then shows only those.
+    func pressed(_ s: Shortcut, current: Int64?, queue: [Int64]? = nil) {
         if holding { step(1); return }
         shortcut = s; holding = true; moved = false; since = Date()
-        model.open(at: current)
-        claimed = [Held.claim(kVK_Escape, s) { [weak self] in self?.cancel() }, Held.claim(kVK_ANSI_F, s) { [weak self] in self?.search() }]
+        model.open(at: current, only: queue)
+        claimed = [Held.claim(kVK_Escape, s) { [weak self] in self?.escape() }, Held.claim(kVK_ANSI_F, s) { [weak self] in self?.search() }]
         timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in self?.watch() }
         RunLoop.main.add(timer!, forMode: .common)
     }
     private func watch() {
         guard let s = shortcut else { return }
-        if Held.escape() { cancel() }
+        if Held.escape() { escape() }
         else if Held.modifiers().intersection(s.flags.subtracting(.shift)).isEmpty {
             if model.searching { stop() } else { finish() }     // letting go to type mustn't paste
         }
@@ -50,7 +53,7 @@ final class SimpleList: NSPanel {
     private func show() {
         guard !isVisible else { return }
         let area = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        let h = CGFloat(min(max(model.clips.count, 1), 10)) * SimpleView.row + 16
+        let h = CGFloat(min(max(model.clips.count, 1), 10)) * SimpleView.row + 16 + (model.only == nil ? 0 : SimpleView.caption)
         setFrame(NSRect(x: area.midX - 210, y: area.midY - h / 2, width: 420, height: h), display: false)
         Bar.fill(contentView!, with: NSHostingView(rootView: SimpleView(model: model) { [weak self] i in
             guard let self else { return }
@@ -59,7 +62,7 @@ final class SimpleList: NSPanel {
         makeKeyAndOrderFront(nil); announce()
     }
     func search() {
-        guard holding || isVisible, !model.searching else { return }
+        guard holding || isVisible, !model.searching, model.only == nil else { return }
         show(); moved = true
         setFrame(NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height + SimpleView.field), display: true)
         model.searching = true
@@ -74,6 +77,7 @@ final class SimpleList: NSPanel {
 
     private func stop() { timer?.invalidate(); timer = nil; claimed = []; holding = false }
     func cancel() { stop(); model.searching = false; if isVisible { orderOut(nil) } }
+    private func escape() { cancel(); escaped?() }
     private func finish() {
         guard holding || model.searching else { return }
         if model.searching, model.clip == nil { NSSound.beep(); return }
@@ -90,7 +94,7 @@ final class SimpleList: NSPanel {
         case kVK_PageDown: step(10)
         case kVK_PageUp: step(-10)
         case kVK_Return, kVK_ANSI_KeypadEnter: finish()
-        case kVK_Escape: cancel()
+        case kVK_Escape: escape()
         default:
             guard e.modifierFlags.contains(.command) else { return false }
             let letter = e.characters(byApplyingModifiers: [])?.lowercased() ?? ""
@@ -116,7 +120,7 @@ final class SimpleList: NSPanel {
         case kVK_Home: step(-model.clips.count)
         case kVK_End: step(model.clips.count)
         case kVK_Return, kVK_ANSI_KeypadEnter: finish()
-        case kVK_Escape: cancel()
+        case kVK_Escape: escape()
         case kVK_Delete: if let c = model.clip { model.delete(c.id); announce() }
         case let c where c == shortcut?.code: step(e.modifierFlags.contains(.shift) && shortcut?.flags.contains(.shift) == false ? -1 : 1)
         case _ where e.characters(byApplyingModifiers: [])?.lowercased() == "f": search()
@@ -126,7 +130,7 @@ final class SimpleList: NSPanel {
 }
 
 struct SimpleView: View {
-    static let row: CGFloat = 32, field: CGFloat = 44
+    static let row: CGFloat = 32, field: CGFloat = 44, caption: CGFloat = 26
     @ObservedObject var model: BarModel
     let pick: (Int) -> Void
 
@@ -140,6 +144,10 @@ struct SimpleView: View {
                 .font(.system(size: 14)).padding(.horizontal, 12).frame(height: 32)
                 .background(RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.07)))
                 .padding(.horizontal, 8).padding(.top, 8).frame(height: Self.field, alignment: .top)
+            }
+            if model.only != nil {
+                Text("Pasting in order. Press Esc to stop.").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).frame(height: Self.caption, alignment: .bottom)
             }
             if model.searching, model.clips.isEmpty { Text("No matches").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) } else { list }
         }

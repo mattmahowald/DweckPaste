@@ -92,7 +92,12 @@ struct BarView: View {
                 Button { act(Clip(text: ""), .newSnippet) } label: { Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32).background(Circle().fill(.primary.opacity(0.07))) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("New snippet (⌘N)").accessibilityLabel("New snippet")
                 Spacer()
-                HStack(spacing: 14) { hint("↩", Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘S", "Snippet") }
+                let paste = Prefs.d.bool(forKey: Key.panelPastes) ? "Paste" : "Copy"
+                if model.marked.isEmpty {
+                    HStack(spacing: 14) { hint("↩", paste); hint("⇧↩", "Plain text"); hint("Space", "Preview"); hint("⌥P", "Pin"); hint("⌘S", "Snippet"); hint("⌥S", "Select several") }
+                } else {
+                    HStack(spacing: 14) { hint("↩", "\(paste) \(model.marked.count) together"); hint("⌘↩", "Paste one at a time"); hint("⌥S", "Select"); hint("Esc", "Clear") }
+                }
             }
             .padding(.horizontal, 20)
             if model.clips.isEmpty {
@@ -120,13 +125,15 @@ struct BarView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
                     ForEach(Array(model.clips.enumerated()), id: \.element.id) { i, c in
-                        CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history)
-                            .onTapGesture { act(c, .use(.normal)) }
+                        CardView(clip: c, number: i < 9 ? i + 1 : nil, selected: i == model.selected, history: model.history, mark: model.marked.firstIndex(of: c.id).map { $0 + 1 })
+                            // Once cards are being picked, a click picks another instead of pasting.
+                            .onTapGesture { act(c, model.marked.isEmpty && !NSEvent.modifierFlags.contains(.command) ? .use(.normal) : .mark) }
                             .contextMenu {
                                 Button("Paste") { act(c, .use(.normal)) }
                                 if c.kind != .image { Button("Paste as Plain Text") { act(c, .use(.plain)) } }
                                 else if c.hasWords { Button("Paste Its Text") { act(c, .use(.plain)) } }
                                 Button("Copy") { act(c, .use(.copy)) }
+                                if c.kind == .text, !c.secret { Button(model.marked.contains(c.id) ? "Deselect" : "Select to Paste Together") { act(c, .mark) } }
                                 Divider()
                                 if !c.secret {
                                     Button("Preview") { act(c, .preview) }
@@ -157,12 +164,17 @@ struct BarView: View {
 
 struct CardView: View {
     let clip: Clip, number: Int?, selected: Bool, history: History
+    var mark: Int?      // its place among the cards picked to paste together
     private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
     var body: some View {
         let from = Source.of(clip.app)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if let mark {
+                    Text("\(mark)").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(from.tint)
+                        .frame(width: 24, height: 24).background(Circle().fill(.white)).accessibilityLabel("Selected, number \(mark)")
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
                         Text(clip.name ?? clip.kindName).font(.system(size: 13, weight: .semibold))
@@ -188,7 +200,7 @@ struct CardView: View {
         .frame(width: 214, height: 212)
         .background(Color(nsColor: .textBackgroundColor))
         .clipShape(shape)
-        .overlay(shape.strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 4 : 1))
+        .overlay(shape.strokeBorder(selected || mark != nil ? Color.accentColor : Color.primary.opacity(0.10), lineWidth: selected ? 4 : mark != nil ? 2 : 1))
         .contentShape(shape)
         .help(from.name.isEmpty ? "" : "Copied from \(from.name)")
     }
