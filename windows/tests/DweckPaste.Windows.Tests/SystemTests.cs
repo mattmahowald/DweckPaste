@@ -9,6 +9,7 @@ using static DweckPaste.Platform.Tests.Desk;
 namespace DweckPaste.Platform.Tests;
 
 /// The other things only Windows can do: protecting the history's key, reading pictures, starting at sign-in, shortcuts and the keyboard.
+[Collection(Desk.OneAtATime)]
 public class SystemTests
 {
     private const string Phrase = "tangerine marmalade 4471";

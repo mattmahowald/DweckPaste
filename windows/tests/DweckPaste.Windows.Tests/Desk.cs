@@ -4,15 +4,15 @@ using System.Windows.Media.Imaging;
 using DweckPaste.Core.Tests;
 using Xunit;
 
-// There is one clipboard, so these tests take turns.
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
-
 namespace DweckPaste.Platform.Tests;
 
 /// These tests use the real clipboard, registry and keyboard of the machine they run on.
 /// Each runs on a thread of the kind Windows wants for that, and handles its messages by hand.
 internal static class Desk
 {
+    /// There is one clipboard and one keyboard, so every test class is in this collection, and its tests take turns.
+    public const string OneAtATime = "the machine's own clipboard";
+
     public static void Run(Action<Checks> body)
     {
         Exception? failed = null;

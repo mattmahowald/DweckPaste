@@ -14,7 +14,7 @@ public sealed record Cleanups(bool Trackers = false, bool Invisibles = false, bo
     public static readonly Cleanups None = new();
     /// Only the two that remove what nobody meant to copy.
     public static readonly Cleanups Standard = new(Trackers: true, Invisibles: true);
-    public bool IsEmpty => this == None;
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsEmpty => this == None;
 
     /// What came just before, so quotes know which way to face across styled runs.
     internal sealed class Context { public char? Before; }
@@ -92,6 +92,18 @@ public sealed record Cleanups(bool Trackers = false, bool Invisibles = false, bo
     }
 
     // Understood copies
+
+    /// A few words for a row in Settings, such as "links, curly quotes".
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Summary
+    {
+        get
+        {
+            var on = new[] { Trackers ? "links" : null, Invisibles ? "invisible characters" : null, Spacing ? "blank space" : null,
+                Quotes == Quotes.Straight ? "straight quotes" : Quotes == Quotes.Curly ? "curly quotes" : null }.OfType<string>().ToList();
+            return on.Count == 0 ? "nothing" : string.Join(", ", on);
+        }
+    }
 
     public List<Block> Apply(IEnumerable<Block> blocks)
     {

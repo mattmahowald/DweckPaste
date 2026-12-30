@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DweckPaste.Core;
 
 [Flags]
@@ -10,9 +12,9 @@ public sealed record Shortcut(int Key, Modifiers Modifiers, string Name)
     /// The card bar. Windows keeps Win+V for its own clipboard history, so that is never offered.
     public static readonly Shortcut Cards = new(V, Modifiers.Control | Modifiers.Shift, "V");
     public static readonly Shortcut Paste = new(V, Modifiers.Control, "V");
-    public bool IsPlainPaste => Key == V && Modifiers == Modifiers.Control;
+    [JsonIgnore] public bool IsPlainPaste => Key == V && Modifiers == Modifiers.Control;
 
-    public string Label => string.Join("+", Words.Append(Name));
+    [JsonIgnore] public string Label => string.Join("+", Words.Append(Name));
     private IEnumerable<string> Words
     {
         get
@@ -25,6 +27,7 @@ public sealed record Shortcut(int Key, Modifiers Modifiers, string Name)
     }
 
     /// Why Windows wouldn't let these keys be a shortcut here, or null when they are fine.
+    [JsonIgnore]
     public string? Problem
     {
         get

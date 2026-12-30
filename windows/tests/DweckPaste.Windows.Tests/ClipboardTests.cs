@@ -11,6 +11,7 @@ namespace DweckPaste.Platform.Tests;
 
 /// Real data on this machine's real clipboard, written and read through the clipboard layer,
 /// and checked against other readers and writers that Windows ships: WPF, Windows Forms, the rich edit control and PowerShell.
+[Collection(Desk.OneAtATime)]
 public class ClipboardTests
 {
     private const string Accented = "Zażółć gęślą jaźń 😀\r\nline two";
