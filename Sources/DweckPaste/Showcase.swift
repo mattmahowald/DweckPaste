@@ -21,18 +21,25 @@ enum Showcase {
         i.setString("sample", forType: .string); pb.clearContents(); pb.writeObjects([i])
         h.record(pb, app: "com.apple.Passwords", secret: true); pb.releaseGlobally()
         h.pin(pin, true)
+        _ = h.addSnippet(name: "Email sign-off", text: "Best,\nSam Rivera\nOperations · 555 0100")
         return h
     }
 
     static func run(_ dir: String) {
         let h = sample()
-        let bar = BarModel(h); bar.open(); bar.selected = 2
-        let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 1
+        let bar = BarModel(h); bar.open(); bar.selected = 3
+        let list = BarModel(h, pinsFirst: false); list.open(at: nil); list.selected = 2
         let find = BarModel(h, pinsFirst: false); find.open(at: nil); find.searching = true; find.query = "the"
+        let several = BarModel(h); several.open(); several.selected = 3
+        for start in ["# Launch", "The meeting"] { if let c = several.clips.first(where: { $0.text.hasPrefix(start) }) { _ = several.mark(c) } }
         let cards = NSSize(width: 1190, height: Bar.height)
+        // The hints say Paste, as they do once pasting is allowed, which a test build never is.
+        let pastes = Prefs.d.object(forKey: Key.panelPastes); Prefs.d.set(true, forKey: Key.panelPastes)
+        defer { Prefs.d.set(pastes, forKey: Key.panelPastes) }
         for dark in [false, true] {
             let end = dark ? "-dark" : ""
             save(frame(BarView(model: bar) { _, _ in }, cards, 24), dir, "cards" + end, dark)
+            save(frame(BarView(model: several) { _, _ in }, cards, 24), dir, "several" + end, dark)
             save(HStack(spacing: 0) {
                 frame(SimpleView(model: list) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), 16)
                 frame(SimpleView(model: find) { _ in }, NSSize(width: 420, height: SimpleView.row * 8 + 16), 16)
