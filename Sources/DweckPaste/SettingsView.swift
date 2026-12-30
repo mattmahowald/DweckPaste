@@ -51,7 +51,7 @@ struct Pane<Content: View, Bar: View>: View {
                 form.fixedSize(horizontal: false, vertical: true)
                 form
             }
-            bar.padding(.horizontal, 20).padding(.bottom, 20)
+            bar.padding(.horizontal, Theme.Space.xl).padding(.bottom, Theme.Space.xl)
         }
         .frame(width: Self.width)
         .frame(maxHeight: Self.tallest)
@@ -69,6 +69,7 @@ struct GeneralPane: View {
     @AppStorage(Key.icon) private var icon = "list.bullet.clipboard"
     @AppStorage(Key.hideIcon) private var hideIcon = false
     @AppStorage(Key.display) private var display = 10
+    @AppStorage(Key.autoUpdate) private var autoUpdate = true
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var allowed = Keyboard.canPaste
     @State private var asking = false
@@ -80,7 +81,7 @@ struct GeneralPane: View {
             Section {
                 LabeledContent {
                     if allowed {
-                        Label { Text("Allowed") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                        Label { Text("Allowed") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.Colors.success) }
                     } else {
                         Button("Open System Settings…") { Keyboard.openPermission() }
                             .accessibilityHint("Opens Privacy & Security, Accessibility, where you allow DweckPaste to paste")
@@ -94,6 +95,10 @@ struct GeneralPane: View {
                     do { on ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() } catch { problem = error.localizedDescription }
                     login = SMAppService.mainApp.status == .enabled
                 }))
+                Toggle(isOn: $autoUpdate) {
+                    Text("Check for updates automatically")
+                    Text("Asks GitHub once a day whether there is a newer version. Updating is always your choice, from the menu.")
+                }
             }
             Section {
                 Picker("Icon", selection: $icon) {

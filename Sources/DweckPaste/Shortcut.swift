@@ -151,7 +151,7 @@ struct ShortcutField: View {
 
     var body: some View {
         let recording = monitor != nil
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.sm) {
             if unavailable.contains(key), !recording {
                 Label("In use", systemImage: "exclamationmark.triangle").help("Couldn’t register this shortcut. Try a different combination.")
             }
@@ -162,9 +162,12 @@ struct ShortcutField: View {
                     .accessibilityLabel("Remove the \(name) shortcut")
             }
             Button { recording ? stop() : start() } label: {
-                Text(recording ? "Press the keys…" : shown?.label ?? "Record Shortcut")
-                    .foregroundStyle(recording ? Color.accentColor : .primary)
-                    .frame(minWidth: 96)
+                HStack(spacing: Theme.Space.xs) {
+                    if recording { Image(systemName: "record.circle").symbolEffect(.pulse, isActive: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion).accessibilityHidden(true) }
+                    Text(recording ? "Press the keys…" : shown?.label ?? "Record Shortcut")
+                }
+                .foregroundStyle(recording ? Theme.Colors.accent : .primary)
+                .frame(minWidth: 96)
             }
             .help(recording ? "Press Esc to cancel" : "Click, then press the keys you want")
             .accessibilityLabel("\(name) shortcut")

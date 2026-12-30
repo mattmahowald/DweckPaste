@@ -795,6 +795,28 @@ ch.options.passwords = .once; cput([.string: "pw", .init("org.nspasteboard.Conce
 yes("passwords can't be edited", ch.clip(id: ch.latest!)?.secret == true && !ch.setText(ch.latest!, "x") && ch.clip(id: ch.latest!)?.text == "pw")
 cpb.releaseGlobally()
 
+// Updates
+func ver(_ s: String) -> Version { Version(s)! }
+yes("versions compare by number", ver("0.10.0") > ver("0.9.9") && ver("1.0.0") > ver("0.99.99") && ver("0.2.1") > ver("0.2.0") && ver("0.1.7") < ver("0.2.0"))
+yes("the same version isn't newer", !(ver("0.2.0") > ver("0.2.0")) && ver("v0.2.0") == ver("0.2.0") && ver("0.02.0") == ver("0.2.0"))
+check("a version reads back", "\(ver("v1.20.3"))", "1.20.3")
+yes("anything else isn't a version", ["", "1", "1.2", "1.2.3.4", "1..3", "1.2.x", "1.2.3-beta", "-1.2.3", "1.2.3 ", "٠.١.٢", "0.1.99999999999999999999"].allSatisfy { Version($0) == nil })
+func release(_ tag: String, _ url: String, name: String = "DweckPaste.dmg", extra: String = "") -> Update? {
+    Update.read(Data("{\"tag_name\":\"\(tag)\",\(extra)\"assets\":[{\"name\":\"notes.txt\",\"browser_download_url\":\"https://github.com/o/r/releases/download/\(tag)/notes.txt\"},{\"name\":\"\(name)\",\"browser_download_url\":\"\(url)\"}]}".utf8), repo: "o/r")
+}
+let dmgURL = "https://github.com/o/r/releases/download/v0.2.0/DweckPaste.dmg"
+yes("a release is read", release("v0.2.0", dmgURL).map { $0.version == ver("0.2.0") && $0.dmg.absoluteString == dmgURL } == true)
+yes("only from this repository's own release, over https", [
+    "http://github.com/o/r/releases/download/v0.2.0/DweckPaste.dmg", "https://example.com/o/r/releases/download/v0.2.0/DweckPaste.dmg",
+    "https://github.com/x/r/releases/download/v0.2.0/DweckPaste.dmg", "https://github.com/o/r/releases/download/v0.1.0/DweckPaste.dmg",
+    "https://github.com.example.com/o/r/releases/download/v0.2.0/DweckPaste.dmg", "https://a@github.com/o/r/releases/download/v0.2.0/DweckPaste.dmg",
+    "https://github.com/o/r/releases/download/v0.2.0/../../../../x/DweckPaste.dmg",
+].allSatisfy { release("v0.2.0", $0) == nil })
+yes("not without the installer, a real version, or while unfinished", release("v0.2.0", dmgURL, name: "Other.dmg") == nil && release("nightly", "https://github.com/o/r/releases/download/nightly/DweckPaste.dmg") == nil
+    && release("v0.2.0", dmgURL, extra: "\"prerelease\":true,") == nil && release("v0.2.0", dmgURL, extra: "\"draft\":true,") == nil && Update.read(Data("[]".utf8), repo: "o/r") == nil)
+yes("a download stays with GitHub", Update.mayFollow(URL(string: "https://release-assets.githubusercontent.com/x")!) && Update.mayFollow(URL(string: "https://github.com/x")!)
+    && !Update.mayFollow(URL(string: "http://github.com/x")!) && !Update.mayFollow(URL(string: "https://githubusercontent.com.evil.org/x")!) && !Update.mayFollow(URL(string: "https://evilgithub.com/x")!))
+
 // Never hang or crash on broken input
 for s in ["<", "<a", "<p", "&", "&#99999999;", "</p>", "<ul>", "<li><li>", "<!--", "<script>", "**", "[", "[a](", "```", "|", "|\n|-|", "- ", ">", "\\", "*a **b*", "<b>x</i>"] {
     _ = HTML.parse(s); _ = Markdown.parse(s); passed += 1

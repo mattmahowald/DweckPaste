@@ -2,14 +2,20 @@ import PasteCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// An app's icon and name, as the label of a row.
-struct AppLabel: View {
+/// An app's icon and name, as the label of a row. `below` sits under the name, in line with it.
+struct AppLabel<Below: View>: View {
     let id: String
+    @ViewBuilder var below: Below
     var body: some View {
-        Label { Text(Rules.name(id)).lineLimit(1) } icon: {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: Rules.url(id)?.path ?? "")).resizable().frame(width: 24, height: 24)
+        Label {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) { Text(Rules.name(id)).lineLimit(1); below }
+        } icon: {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: Rules.url(id)?.path ?? "")).resizable().frame(width: Theme.Size.rowIcon, height: Theme.Size.rowIcon)
         }
     }
+}
+extension AppLabel where Below == EmptyView {
+    init(id: String) { self.init(id: id) { EmptyView() } }
 }
 
 /// The button at the end of a row that takes the row away.
@@ -92,10 +98,10 @@ private struct RuleRow: View {
             .labelsHidden().fixedSize()
             RemoveButton(title: "Remove the rule for \(name)") { rules.remove(id) }
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                AppLabel(id: id)
+            AppLabel(id: id) {
                 Button(rules.own[id].map { "Tidies its own way: \($0.summary)" } ?? "Tidies the usual way") { tidying = true }
-                    .buttonStyle(.link).font(.callout).lineLimit(1)
+                    // The link style draws in the system's link blue, so the color is set here.
+                    .buttonStyle(.plain).font(Theme.Fonts.callout).foregroundStyle(Theme.Colors.accent).lineLimit(1)
                     .help("Choose how text is tidied for \(name)")
                     .accessibilityLabel("How text is tidied for \(name)")
                     .popover(isPresented: $tidying, arrowEdge: .bottom) { AppCleanups(rules: rules, id: id) }

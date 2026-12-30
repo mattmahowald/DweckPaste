@@ -29,7 +29,7 @@ final class SimpleList: NSPanel {
         level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         isOpaque = false; backgroundColor = .clear; hasShadow = true; hidesOnDeactivate = false; isReleasedWhenClosed = false
-        contentView = Bar.glass(radius: 16)
+        contentView = Glass.panel(radius: Theme.Radius.list)
     }
     override var canBecomeKey: Bool { true }
     override func resignKey() { super.resignKey(); if isVisible { cancel() } }     // clicked elsewhere
@@ -58,7 +58,7 @@ final class SimpleList: NSPanel {
         let area = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         let h = CGFloat(min(max(model.clips.count, 1), 10)) * SimpleView.row + 16 + (model.only == nil ? 0 : SimpleView.caption)
         setFrame(NSRect(x: area.midX - 210, y: area.midY - h / 2, width: 420, height: h), display: false)
-        Bar.fill(contentView!, with: NSHostingView(rootView: SimpleView(model: model) { [weak self] i in
+        Glass.fill(contentView!, with: NSHostingView(rootView: SimpleView(model: model) { [weak self] i in
             guard let self else { return }
             self.model.selected = i; self.moved = true; self.finish()
         }))
@@ -133,24 +133,19 @@ final class SimpleList: NSPanel {
 }
 
 struct SimpleView: View {
-    static let row: CGFloat = 32, field: CGFloat = 44, caption: CGFloat = 26
+    static let row = Theme.Size.control, field: CGFloat = 44, caption: CGFloat = 26
     @ObservedObject var model: BarModel
     let pick: (Int) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             if model.searching {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                    TextField("Type to search", text: $model.query).textFieldStyle(.plain)
-                }
-                .font(.system(size: 14)).padding(.horizontal, 12).frame(height: 32)
-                .background(RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(0.07)))
-                .padding(.horizontal, 8).padding(.top, 8).frame(height: Self.field, alignment: .top)
+                SearchWell(text: $model.query, capsule: false, clears: false)
+                    .padding(.horizontal, Theme.Space.sm).padding(.top, Theme.Space.sm).frame(height: Self.field, alignment: .top)
             }
             if model.only != nil {
-                Text("Pasting in order. Press Esc to stop.").font(.system(size: 11.5)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).frame(height: Self.caption, alignment: .bottom)
+                Label("Pasting in order. Press Esc to stop.", systemImage: "list.number").font(Theme.Fonts.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.Space.xl).frame(height: Self.caption, alignment: .bottom)
             }
             if model.searching, model.clips.isEmpty { Text("No matches").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) } else { list }
         }
@@ -161,28 +156,42 @@ struct SimpleView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(model.clips.enumerated()), id: \.element.id) { i, c in
-                        let on = i == model.selected
-                        HStack(spacing: 9) {
-                            Image(systemName: c.symbol).font(.system(size: 12)).frame(width: 18).foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary)).accessibilityLabel(c.kindName)
-                            if let n = c.name { Text(n).font(.system(size: 13, weight: .semibold)).lineLimit(1).layoutPriority(1) }
-                            Text(c.firstLine(90)).font(.system(size: 13)).lineLimit(1).opacity(c.name == nil ? 1 : 0.7)
-                            Spacer(minLength: 0)
-                            if c.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
-                        }
-                        .padding(.horizontal, 10).frame(height: Self.row)
-                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                        .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color(nsColor: .selectedContentBackgroundColor) : .clear))
-                        .contentShape(Rectangle())
-                        .onTapGesture { pick(i) }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                        .onAppear { if i == model.clips.count - 1 { model.more() } }
+                        SimpleRow(clip: c, on: i == model.selected)
+                            .onTapGesture { pick(i) }
+                            .onAppear { if i == model.clips.count - 1 { model.more() } }
                     }
                 }
-                .padding(8)
+                // One highlight that glides from row to row, rather than one that blinks off and on.
+                .background(alignment: .top) {
+                    RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(Theme.Colors.selection)
+                        .frame(height: Self.row).offset(y: CGFloat(model.selected) * Self.row)
+                        .opacity(model.clips.isEmpty ? 0 : 1)
+                        .motion(Theme.Motion.select, value: model.selected)
+                }
+                .padding(Theme.Space.sm)
             }
             .onAppear { if let id = model.clip?.id { scroll.scrollTo(id) } }
             .onChange(of: model.selected) { if let id = model.clip?.id { scroll.scrollTo(id) } }
         }
+    }
+}
+
+/// One copy in the simple list: what kind it is, and its first line.
+private struct SimpleRow: View {
+    let clip: Clip, on: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Space.sm) {
+            Image(systemName: clip.symbol).font(Theme.Fonts.callout).frame(width: 18).foregroundStyle(on ? AnyShapeStyle(Theme.Colors.onAccent) : AnyShapeStyle(.secondary)).accessibilityLabel(clip.kindName)
+            if let n = clip.name { Text(n).font(Theme.Fonts.headline).lineLimit(1).layoutPriority(1) }
+            Text(clip.firstLine(90)).font(Theme.Fonts.body).lineLimit(1).opacity(clip.name == nil ? 1 : 0.7)
+            Spacer(minLength: 0)
+            if clip.pinned { Image(systemName: "pin.fill").font(Theme.Fonts.micro).accessibilityLabel("Pinned") }
+        }
+        .padding(.horizontal, Theme.Space.md).frame(height: SimpleView.row)
+        .foregroundStyle(on ? AnyShapeStyle(Theme.Colors.onAccent) : AnyShapeStyle(.primary))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }

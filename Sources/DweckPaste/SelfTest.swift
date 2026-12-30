@@ -14,6 +14,12 @@ enum SelfTest {
             if !ok { failures += 1 }
             print(ok ? "ok   \(n)" : "FAIL \(n)  [clipboard \(app.pb.string(forType: .string)?.prefix(30) ?? "empty"), list \(app.simple.isVisible) \(app.simple.holding), cards \(app.bar.isVisible) \(app.bar.holding), key window \(NSApp.keyWindow?.title ?? "none")]"); fflush(stdout)
         }
+        /// What a floating panel shows. Glass draws nothing when asked for a picture, so photograph what sits on it.
+        func face(_ p: NSPanel) -> NSView { Glass.holder(p.contentView!).subviews.first ?? p.contentView! }
+        /// The window alone as it is on screen, glass and all, with a margin for its shadow.
+        func seen(_ w: NSWindow, _ n: String) {
+            try? Showcase.photograph(w, margin: 24)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n).png"))
+        }
         func shot(_ v: NSView, _ n: String, dark: Bool = false) {
             v.layoutSubtreeIfNeeded()
             let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
@@ -216,7 +222,7 @@ enum SelfTest {
             check("F opens a small search", l.model.searching && l.frame.height > tall && l.firstResponder is NSTextView)
             Held.modifiers = { [] }; wait(0.15); check("letting go keeps the search open and pastes nothing", l.isVisible && !l.holding && usual == before2 && pb.string(forType: .string) == "other plum")
             for c in "pear" { lkey(0, String(c)) }
-            check("typing filters", l.model.query == "pear" && l.model.clips.map(\.text) == ["findable pear"]); shot(l.contentView!, "search")
+            check("typing filters", l.model.query == "pear" && l.model.clips.map(\.text) == ["findable pear"]); shot(face(l), "search")
             lkey(kVK_Return, "\r"); check("return picks the match", !l.isVisible && !l.model.searching && pb.string(forType: .string) == "findable pear")
             hot(Key.simple); l.search(); wait(0.2); check("search opens before the list has appeared", l.isVisible && l.model.searching && l.model.query.isEmpty)
             for c in "zzzz" { lkey(0, String(c)) }; lkey(kVK_Return, "\r"); check("no match, nothing picked", l.isVisible && l.model.clips.isEmpty)
@@ -293,7 +299,7 @@ enum SelfTest {
             press(); check("the first press pastes the oldest", presses == 2 && clip() == "in order 1" && app.stack.ids.count == 2)
             press(); check("the next press pastes the next", presses == 3 && clip() == "in order 2" && app.stack.ids.count == 1)
             copy("in order 4"); Held.modifiers = { [.command, .control, .option] }; hot(Key.simple); wait(0.35)
-            check("holding shows only what is left, in order", l.isVisible && l.model.clips.map(\.text) == ["in order 3", "in order 4"] && l.model.selected == 0); shot(l.contentView!, "stack")
+            check("holding shows only what is left, in order", l.isVisible && l.model.clips.map(\.text) == ["in order 3", "in order 4"] && l.model.selected == 0); shot(face(l), "stack"); seen(l, "seen-list"); l.model.selected = 1; wait(0.06); seen(l, "seen-list-moving"); l.model.selected = 0; wait(0.3)
             Held.modifiers = { [] }; wait(0.5); press()
             check("the last one ends it", presses == 5 && clip() == "in order 4" && !app.stack.active)
             press(); check("then pasting is back to normal", presses == 6 && clip() == "in order 4")
@@ -309,7 +315,7 @@ enum SelfTest {
             copy("- one\n- two"); copy("1. three\n2. four"); secret("pa55-merge"); let before3 = h.count
             func at(_ t: String) { m.selected = m.clips.firstIndex { $0.secret ? t.isEmpty : $0.text == t }!; key(kVK_ANSI_S, "s", .option) }
             hot(); wait(0.3); at(""); check("a password can't be picked", m.marked.isEmpty)
-            at("- one\n- two"); at("1. three\n2. four"); check("option-S picks cards, in order", m.marked.count == 2 && m.clips.first { $0.id == m.marked[0] }?.text == "- one\n- two"); wait(0.2); shot(b.contentView!, "picked")
+            at("- one\n- two"); at("1. three\n2. four"); check("option-S picks cards, in order", m.marked.count == 2 && m.clips.first { $0.id == m.marked[0] }?.text == "- one\n- two"); wait(0.2); shot(face(b), "picked"); seen(b, "seen-cards")
             key(kVK_Escape); check("escape drops the picks first", b.isVisible && m.marked.isEmpty)
             at("- one\n- two"); at("1. three\n2. four"); key(kVK_Return, "\r")
             check("return gives them as one block", !b.isVisible && clip() == "- one\n- two\n1. three\n2. four" && h.count == before3 + 1 && h.search("", limit: 1, pinsFirst: false).first?.text == clip())
@@ -333,7 +339,7 @@ enum SelfTest {
             check("its text is read in the background", read(shotID) == "Marmalade recipe 7731")
             check("a picture without text is settled too", read(m.history.search("Picture 640").first?.id ?? 0) == "")
             hot(); wait(0.3); m.query = "marmalade 7731"; wait(0.2)
-            check("cards find the picture by its words", m.clips.map(\.id) == [shotID]); shot(b.contentView!, "picture-text-cards")
+            check("cards find the picture by its words", m.clips.map(\.id) == [shotID]); shot(face(b), "picture-text-cards")
             key(kVK_Return, "\r", .shift); check("shift-return gives its text, not the picture", !b.isVisible && pb.string(forType: .string) == "Marmalade recipe 7731" && pb.data(forType: .png) == nil)
             wait(0.5); check("which adds nothing to the history", h.count == pictures)
             hot(); wait(0.3); m.query = "marmalade"; key(kVK_Return, "\r"); check("return still gives the picture", !b.isVisible && pb.data(forType: .png) == png)
@@ -387,6 +393,61 @@ enum SelfTest {
             let word = app.rules.installed.first ?? "com.apple.Notes", had = app.rules.own[word]; app.rules.own[word] = Cleanups(trackers: true, invisibles: true, quotes: .curly)
             offscreen(AnyView(AppCleanups(rules: app.rules, id: word)), NSSize(width: 440, height: 300), "cleanups"); app.rules.own[word] = had
             finish()
+        }
+    }
+
+    /// DWECK_UPDATE_SHOTS=<folder> draws what the updater shows, from the real answer GitHub gives: what "Check for Updates…" says,
+    /// and with DWECK_UPDATE_FROM=0.1.0 as well, first the menu bar icon in each of its states and the open menu.
+    static func update(_ app: AppDelegate, _ item: NSStatusItem, _ dir: String) {
+        func write(_ r: NSBitmapImageRep, _ n: String) { try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n).png")) }
+        // The menu bar is see-through, so the icon gets a plain colour behind it.
+        func icon(_ v: NSView, _ n: String, dark: Bool) {
+            let r = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+            v.cacheDisplay(in: v.bounds, to: r)
+            let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: r.pixelsWide, pixelsHigh: r.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: out)
+            let all = NSRect(x: 0, y: 0, width: r.pixelsWide, height: r.pixelsHigh)
+            NSColor(white: dark ? 0.16 : 0.9, alpha: 1).setFill(); all.fill()
+            r.draw(in: all, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            write(out, n)
+        }
+        // A menu draws nothing into a view's own picture, so this asks the window server for one of this app's own windows.
+        func window(_ w: NSWindow?, _ n: String) {
+            typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+            guard let w, let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+                  let i = unsafeBitCast(f, to: Capture.self)(.null, 1 << 3, UInt32(w.windowNumber), 1)?.takeRetainedValue() else { print("no picture of \(n)"); return }
+            write(NSBitmapImageRep(cgImage: i), n)
+        }
+        // A menu or an alert holds the main thread while it is open, so its picture is taken from a timer inside it.
+        func later(_ s: Double, _ f: @escaping () -> Void) { RunLoop.main.add(Timer(timeInterval: s, repeats: false) { _ in f() }, forMode: .common) }
+        func check() {
+            later(5) { window(NSApp.modalWindow, "check"); print("finished"); fflush(stdout); exit(0) }
+            let i = app.updater.checkItem
+            NSApp.sendAction(i.action!, to: i.target, from: i)
+        }
+        guard ProcessInfo.processInfo.environment["DWECK_UPDATE_FROM"] != nil else { later(1, check); return }
+        let redraw = app.updater.changed
+        app.updater.changed = {
+            redraw()
+            guard app.updater.available != nil, let b = item.button else { return }
+            print("icon: \(b.image?.accessibilityDescription ?? "")\ntooltip: \(b.toolTip ?? "")")
+            // The dot is part of the picture, so it goes with every state the icon has: here, pasting in order and paused.
+            let real = b.image, stack = NSImage(systemSymbolName: "square.stack.3d.up.fill", accessibilityDescription: nil); stack?.isTemplate = true
+            for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                b.appearance = NSAppearance(named: look)
+                for (state, image, off) in [("", real, false), ("-pasting-in-order", app.updater.badged(stack), false), ("-paused", real, true)] {
+                    b.image = image; b.appearsDisabled = off; b.display(); icon(b, "icon\(state)-\(name)", dark: look == .darkAqua)
+                }
+            }
+            b.appearance = nil; b.image = real; b.appearsDisabled = false
+            later(1) {
+                print("menu: " + app.menu(options: false).items.map(\.title).filter { !$0.isEmpty }.joined(separator: " | "))
+                window(NSApp.windows.filter { $0.isVisible && $0.className.contains("Menu") }.max { $0.frame.height < $1.frame.height }, "menu")
+                item.menu?.cancelTracking(); later(0.5, check)
+            }
+            b.performClick(nil)
         }
     }
 }

@@ -9,14 +9,33 @@
 - To exercise the windows, run `./build.sh test`, then `mkdir -p .screenshots` and `open -gnW --env DWECK_SELFTEST="$PWD/.screenshots" --stdout "$PWD/.screenshots/results.txt" DweckPasteTest.app`. Check the final pass and failure counts in the log because `open` does not forward the app’s exit status. Avoid clicking elsewhere during the run. The tests use isolated preferences, in-memory history, a private clipboard, simulated shortcuts and local preview data.
 - Look at the settings window without putting it on screen: `./build.sh test`, then `open -g --env DWECK_SETTINGS=<folder> DweckPasteTest.app` draws every pane there, light and dark.
 - Redraw the README's pictures: `./build.sh test`, then `open --env DWECK_PICTURES="$PWD/docs" DweckPasteTest.app`. They use made-up content.
+- Try the updater: `./build.sh test`, then `open -n --env DWECK_UPDATE_FROM=0.1.0 DweckPasteTest.app` looks for updates as if it were 0.1.0, and shows the dot and the menu item. A test build never installs one. Add `--env DWECK_UPDATE_SHOTS=<folder>` to draw the icon, the menu and what Check for Updates says there. To run a real install without touching anything installed, copy any app to a scratch folder and `open -n --env DWECK_UPDATE_TEST=<that copy> --stdout result.txt DweckPasteTest.app`: it downloads the newest release, checks it, and puts it over the copy.
 - Don't run the binary inside the app directly: macOS 26 can then tie its menu bar icon to the app you ran it from, and hide it.
 - History is saved in `~/Library/Application Support/DweckPaste/history.db`.
 
 `Sources/PasteCore` reads and writes formats, keeps the history and decides what goes on the clipboard. `Sources/DweckPaste` is the menu bar app.
 
+## Design system
+
+The look is called Native teal: stock macOS, with the logo's teal where the system would use blue. There is a browsable reference with every token, component and screen at <https://claude.ai/artifact/KK6BcdPAG9fNUJgYqR8dP9> (private to its owner until shared).
+
+- `Sources/DweckPaste/Theme.swift` holds every color, font, gap, corner and motion, and the shared pieces (`Keycap`, `KeyHint`, `SearchWell`, `WellButton`, `PickBadge`, `Glass`, `.cardChrome`, `.textWell`). A view that needs a color, font, gap or corner the theme doesn't have gets a new token there. Sizes that belong to one layout stay in that view.
+- The teal is the app's accent color, in `Assets.xcassets/AccentColor.colorset`, so macOS paints switches, focus rings and default buttons with it, and a person's own accent color in System Settings still wins. `Theme.Colors.brand` is the teal that never changes. `icon.swift` uses the same teal; change them together.
+- `build.sh` compiles the asset catalog into `Assets.car` when it is missing or the colors have changed since (it keeps their checksum in `Assets.car.sha256`). That step needs Xcode, so `Assets.car` is kept in the repository for Macs with only the Command Line Tools.
+- Floating panels sit on glass (`Glass.panel`): Liquid Glass on macOS 26 and later, the popover material before that.
+- See every surface, light and dark, without putting it on screen: `./build.sh test`, then `open -g --env DWECK_GALLERY=<folder> DweckPasteTest.app`. Glass can't be drawn off screen, so `open --env DWECK_GLASS=<folder> DweckPasteTest.app` shows the panels over a made-up backdrop and photographs them (add `--env DWECK_DARK=1` for dark).
+- The README's pictures keep their names when redrawn, so a pull request shows each one before and after.
+
 ## Releasing
 
 Push a tag from `main`, such as `git tag v0.2.0 && git push origin v0.2.0`. `.github/workflows/release.yml` then runs the checks, makes the signed and notarized DMG, and publishes it as the latest release, with notes GitHub writes from the merged pull requests. If a run fails before publishing, fix the cause and re-run it from the Actions tab. Never move a tag that has been published.
+
+Installed copies update themselves from that release (`Sources/DweckPaste/Updater.swift`), so these have to stay as they are:
+
+- The release's file is named `DweckPaste.dmg`, and the app inside it `DweckPaste.app`. A release without that file is ignored.
+- The tag is `v` and three numbers. The app compares it with its own version, and only installs a higher one.
+- The app is signed with the Developer ID certificate of the team in `signing.sh`, with the identifier `local.dweckpaste`, and is notarized. The updater refuses anything else, so a change of team or identifier needs a release that knows both, before the change. The team is also written in `Updater.swift`.
+- Prereleases and drafts are never offered.
 
 It needs these secrets, under Settings > Secrets and variables > Actions:
 

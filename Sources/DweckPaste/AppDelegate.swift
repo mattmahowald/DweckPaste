@@ -17,9 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     lazy var editor = Editor(history: history)
     lazy var snippets = SnippetEditor(history: history)
     lazy var reader = PictureReader(history: history)
+    let updater = Updater()
     #if DEBUG
     /// A run that only checks or draws: it keeps to its own clipboard and shows no welcome.
-    static let staged = ["DWECK_SELFTEST", "DWECK_PICTURES", "DWECK_SETTINGS"].contains { ProcessInfo.processInfo.environment[$0] != nil }
+    static let staged = ["DWECK_SELFTEST", "DWECK_PICTURES", "DWECK_SETTINGS", "DWECK_GALLERY", "DWECK_GLASS", "DWECK_UPDATE_TEST"].contains { ProcessInfo.processInfo.environment[$0] != nil }
     let pb = staged ? NSPasteboard.withUniqueName() : NSPasteboard.general
     #else
     let pb = NSPasteboard.general
@@ -108,10 +109,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        updater.changed = { [weak self] in self?.updateIcon() }
+        updater.start()
         #if DEBUG
         if !Prefs.d.bool(forKey: Key.welcomed), !Self.staged { welcome() }
         if let dir = ProcessInfo.processInfo.environment["DWECK_SELFTEST"] { SelfTest.run(self, dir) }
+        if let copy = ProcessInfo.processInfo.environment["DWECK_UPDATE_TEST"] { updater.rehearse(copy) }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_UPDATE_SHOTS"] { SelfTest.update(self, item, dir) }
         if let dir = ProcessInfo.processInfo.environment["DWECK_PICTURES"] { DispatchQueue.main.async { Showcase.run(dir) } }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_GALLERY"] { DispatchQueue.main.async { Showcase.gallery(dir) } }
+        if let dir = ProcessInfo.processInfo.environment["DWECK_GLASS"] { DispatchQueue.main.async { Showcase.glass(dir, dark: ProcessInfo.processInfo.environment["DWECK_DARK"] != nil) } }
         if let dir = ProcessInfo.processInfo.environment["DWECK_SETTINGS"] { DispatchQueue.main.async { let r = Showcase.settings(dir, rules: self.rules); for (n, s) in r.sizes { print(n, s) }; for n in r.unnamed { print("no name:", n) }; print("finished"); exit(0) } }
         #else
         if !Prefs.d.bool(forKey: Key.welcomed) { welcome() }
@@ -302,12 +309,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let img = NSImage(systemSymbolName: stack.active ? "square.stack.3d.up.fill" : watcher.converted && base != "scissors" ? base + ".fill" : base,
                           accessibilityDescription: stack.active ? "DweckPaste, pasting in order, \(n) waiting" : "DweckPaste")
         img?.isTemplate = true
-        item.button?.image = img
+        item.button?.image = updater.badged(img)
         let length = stack.active ? NSStatusItem.variableLength : NSStatusItem.squareLength
         if item.length != length { item.length = length }
         item.button?.imagePosition = stack.active ? .imageLeading : .imageOnly
         item.button?.title = stack.active ? "\(n)" : ""
-        item.button?.toolTip = stack.active ? "Pasting in order: \(n) waiting. \((Shortcut.saved(Key.simple) ?? .paste).label) pastes the next one." : nil
+        item.button?.toolTip = stack.active ? "Pasting in order: \(n) waiting. \((Shortcut.saved(Key.simple) ?? .paste).label) pastes the next one." : updater.tip
         item.button?.appearsDisabled = watcher.paused || skipNext || Prefs.d.bool(forKey: Key.historyPaused)
     }
 
@@ -334,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func menu(options: Bool) -> NSMenu {
         let menu = NSMenu()
+        if let u = updater.updateItem { menu.addItem(u); menu.addItem(.separator()) }
         if let warning = history.storageWarning { menu.addItem(NSMenuItem(title: warning, action: nil, keyEquivalent: "")) }
         let copies = history.search("", limit: Prefs.d.integer(forKey: Key.display))
         for c in copies {
@@ -397,6 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         add(menu, "Settings…", #selector(openSettings), ",")
         add(menu, "About DweckPaste", #selector(about))
+        menu.addItem(updater.checkItem)
         add(menu, "Quit DweckPaste", #selector(quit), "q")
         return menu
     }

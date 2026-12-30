@@ -9,6 +9,7 @@ enum Key {
     static let icon = "menuIcon", hideIcon = "hideIcon"
     static let release = "onRelease", media = "keepMedia", ignored = "ignoredApps", historyPaused = "historyPaused"
     static let simple = "simpleShortcut", passwords = "passwords", previews = "linkPreviews", pictureText = "pictureText"
+    static let autoUpdate = "checkForUpdates"
     static let shortcuts = [shortcut, simple]
 }
 
@@ -40,6 +41,7 @@ enum Prefs {
         Key.icon: "list.bullet.clipboard", Key.hideIcon: false, Key.release: Release.moved.rawValue, Key.media: true,
         Key.ignored: [String](),
         Key.shortcut: Shortcut.cards.stored, Key.simple: Shortcut.paste.stored, Key.passwords: HistoryOptions.Passwords.once.rawValue, Key.previews: true, Key.pictureText: true,
+        Key.autoUpdate: true,
     ]
     static func register() {
         d.register(defaults: defaults)
